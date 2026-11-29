@@ -100,6 +100,15 @@ app.post("/api/process", async (request, response) => {
       errorName: error.name,
       errorStack: error.stack,
     });
+    // Errors that carry a userMessage explain a failure the reader can act
+    // on, such as a site that blocks automated readers
+    if (error.userMessage) {
+      response.status(error.statusCode || 422).json({
+        error: error.userMessage,
+        reason: error.reason,
+      });
+      return;
+    }
     response.status(500).json({
       error: "Unable to process the provided URL.",
       details: error.message,
