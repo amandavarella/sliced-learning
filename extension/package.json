@@ -2,7 +2,7 @@
   "name": "sliced-learning-extension",
   "private": true,
   "version": "0.1.0",
-  "description": "Chrome extension that slices GitHub and Confluence pages into trainings inside the browser",
+  "description": "Chrome extension that slices any web page, with extractors for GitHub and Confluence, into trainings inside the browser",
   "type": "module",
   "scripts": {
     "build": "npm run build:reader && npm run build:background && npm run build:capture && node scripts/copy-static.mjs",
@@ -14,10 +14,12 @@
     "e2e:github": "node scripts/e2e-github.mjs",
     "e2e:confluence": "node scripts/e2e-confluence-mock.mjs",
     "e2e:mermaid": "node scripts/e2e-mermaid.mjs",
+    "e2e:article": "node scripts/e2e-article-mock.mjs",
     "e2e:tables-copy": "node scripts/e2e-tables-copy.mjs",
     "test": "node --test src/"
   },
   "dependencies": {
+    "@mozilla/readability": "^0.6.0",
     "dompurify": "^3.3.0",
     "mermaid": "^12.3.0",
     "react": "^19.1.1",

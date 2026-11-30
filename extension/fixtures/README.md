@@ -46,3 +46,11 @@ fetch(`/wiki/api/v2/pages/${id}?body-format=export_view`).then((r) => r.json()).
 ```
 
 Only commit captures of pages that are fine to publish in this repository.
+
+## Articles
+
+Hand-written on 2026-11-30. Not captured from any real site: bot-protected sites such as Cloudflare's learning centre block automated browsers, and tests must not load them. Every name and URL is made up, and the site is `example-article.test`. It feeds `src/extractors/article.test.js` and the article e2e (`scripts/e2e-article-mock.mjs`).
+
+| File | Stands for | Contents |
+|---|---|---|
+| `article/learning-page.html` | A learning centre article on a site with no extractor of its own | A cookie banner, header navigation, breadcrumbs, a sidebar with a promo, related links, share links and a footer around an `article` of about 950 words with a figure (relative `src` and `srcset`), a table with a caption, and a `pre.language-bash` code block with a copy button. Every piece of page chrome carries a `NOISE-` marker so a leak shows up in tests. |

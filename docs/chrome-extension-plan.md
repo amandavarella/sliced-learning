@@ -1,4 +1,4 @@
-# Chrome extension: slice GitHub and Confluence pages in the browser
+# Chrome extension: slice GitHub, Confluence and other pages in the browser
 
 ## Status
 
@@ -27,7 +27,7 @@ The server fetches URLs with axios and no cookies, so pages behind GitHub SSO or
 | Confluence flavour | Confluence Cloud only (`https://envato.atlassian.net/wiki/spaces/<SPACE>/pages/<id>/<slug>`). |
 | GitHub scope | Rendered Markdown files, README on repo or folder pages, wiki pages, issue and PR descriptions (first body only, comment threads excluded). github.com only. |
 | Progress | This browser profile only, `chrome.storage.local`, keyed by normalised URL. |
-| Public pages | Not handled by the extension. The web app stays the home for public articles and YouTube. |
+| Public pages | ~~Not handled by the extension. The web app stays the home for public articles and YouTube.~~ Reversed on 2026-11-30: the extension captures any http(s) page, see "Any page (2026-11-30)" below. YouTube stays with the web app. |
 | Install | Load unpacked from `extension/dist`. |
 | Linked pages | Single page per training. Links inside segments open the real page. |
 
@@ -450,3 +450,33 @@ All runs were headless Chrome for Testing (Playwright's `chromium-1243`), with `
 - **The banner date** uses the browser's locale and time zone (`toLocaleDateString`), checked only in an English locale.
 - **Storage used** counts every key the extension stores, including captures waiting for a choice, so it can be larger than the sum of the listed trainings.
 - **Large libraries.** `listTrainings` reads the whole storage area, data URLs included, on every open. Fine for tens of trainings; with hundreds of image-heavy ones it may be slow. Not measured.
+
+## Any page (2026-11-30)
+
+### Decision change
+
+The extension now slices any http or https page, not only GitHub and Confluence Cloud. Amanda approved reversing the 2026-11-23 decision that public articles stay with the web app. The reason: the server fetches pages without a browser, so it cannot get past bot challenges (Cloudflare's learning centre was the case that prompted this) or logins on sites other than GitHub and Confluence. The extension reads the page from the user's own tab, so it gets whatever the user sees. The web app still handles YouTube and any article it can fetch.
+
+### What changed
+
+| Area | Change | Where |
+|---|---|---|
+| Capturable pages | `isCapturableUrl` (was `isSupportedUrl`) accepts any `http:` or `https:` URL except the Chrome Web Store. `chrome://`, `chrome-extension://`, `about:`, `file:` and other schemes still open the unsupported reader. | `src/sites.js` |
+| Refused injection | If `chrome.scripting.executeScript` throws when injecting the capture script (a restricted host `sites.js` does not know about, a tab that has gone), the click opens the unsupported reader instead of only logging the error. | `src/background.js` |
+| Unsupported message | Now names the pages Chrome will not let an extension read, instead of listing GitHub and Confluence as the only sites. | `UNSUPPORTED_MESSAGE` in `src/extensionTrainingSource.js` |
+| Extractor | Hosts other than github.com and `*.atlassian.net` go through `extractArticle`, which runs `@mozilla/readability` 0.6 (the server's version) on `document.cloneNode(true)` with a serializer that returns the article element. Kind `article`. Under 200 characters of text, or no result, falls back to the generic capture. GitHub and Confluence hosts are unchanged, including the generic fallback for pages their extractors do not recognise. | `src/extractors/article.js`, `src/extractors/index.js` |
+| Code languages | Readability strips every class. `language-*` and `lang-*` classes on `pre` and `code` are parked in a data attribute before the parse and restored on the `code` element after it, so Mermaid blocks still draw. | `src/extractors/article.js` |
+| Cleaning | Articles go through the existing `cleanBody`. Its GitHub steps leave the fixture article's text, paragraphs, tables, figures and code intact (tested); its `absolutise` makes `href`, `src` and `srcset` absolute. | `src/extractors/index.js` |
+| Labels | Kind `article` is labelled "Web article"; the Library badge stays "Web page". | `src/sourceKinds.js` |
+| Permissions | None added. `activeTab` covers the click; images the page cannot fetch keep their URLs. | `src/manifest.json` |
+
+### Tests
+
+`fixtures/article/learning-page.html` is a hand-written learning centre page: an article with a figure, a table and a code block inside a cookie banner, header navigation, breadcrumbs, a sidebar, related links, share links and a footer, each marked `NOISE-`. `src/extractors/article.test.js` checks the extractor keeps the article and drops the chrome, leaves the live document untouched, keeps the language class, falls back on short and empty pages, and is never used on GitHub or Atlassian hosts. `npm run e2e:article` (`scripts/e2e-article-mock.mjs`) serves the fixture at `https://example-article.test/` through Playwright with no network, captures it, and also checks the unsupported reader for a `chrome://` URL and for a tab the script cannot be injected into. No test loads cloudflare.com or any other bot-protected site.
+
+### Unverified
+
+- **Real sites.** Only the synthetic fixture has been captured. How well Readability picks the body on a given site (Cloudflare's learning centre included) is untested; when it picks badly the capture still succeeds with the wrong content, and the 200-character fallback only catches near-empty results.
+- **A real toolbar click** on a non-GitHub, non-Confluence page, through `activeTab` alone.
+- **Cross-origin images** on article sites with no CORS headers are skipped and keep their URLs (counted as `fetch-failed`); the service worker fallback only covers `*.githubusercontent.com`.
+

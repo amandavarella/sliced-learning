@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Sliced Learning",
   "version": "0.1.0",
-  "description": "Slice GitHub and Confluence pages into short training segments, kept in this browser.",
+  "description": "Slice the page you are reading (articles, GitHub, Confluence) into short training segments, kept in this browser.",
   "minimum_chrome_version": "116",
   "permissions": ["activeTab", "scripting", "storage", "unlimitedStorage"],
   "host_permissions": ["https://*.githubusercontent.com/*"],

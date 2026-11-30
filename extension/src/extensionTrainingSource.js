@@ -17,7 +17,13 @@ import {
 } from "./storage.js";
 
 const UNSUPPORTED_MESSAGE =
-  "Sliced Learning can't slice this page. It works on GitHub (Markdown files, READMEs, wikis, issues and pull requests on github.com) and on Confluence Cloud pages (<site>.atlassian.net/wiki). Open one of those and click the toolbar button again.";
+  "Sliced Learning can't read this page. Chrome does not let extensions read its own pages (chrome:// and about: pages, other extensions), local files or the Chrome Web Store. Open a web page (http or https) and click the toolbar button again.";
+// Shown when the capture started and then failed, with the service worker's
+// reason so the cause is visible without opening its console
+export const captureFailedMessage = (reason) => {
+  const detail = String(reason || "").trim().replace(/[.\s]+$/, "");
+  return `Sliced Learning could not capture this page.${detail ? ` Reason: ${detail}.` : ""} Reload the page and click the toolbar button again.`;
+};
 const MISSING_MESSAGE =
   "Nothing has been captured for this page yet. Open the page and click the Sliced Learning toolbar button.";
 
@@ -146,6 +152,9 @@ export const extensionTrainingSource = {
     if (params.get("unsupported") === "1") {
       return { unsupported: true };
     }
+    if (params.get("failed") === "1") {
+      return { failed: true, reason: params.get("reason") || "" };
+    }
     const key = params.get("key");
     if (!key) {
       return null;
@@ -156,6 +165,9 @@ export const extensionTrainingSource = {
   async load(request) {
     if (request.unsupported) {
       throw new Error(UNSUPPORTED_MESSAGE);
+    }
+    if (request.failed) {
+      throw new Error(captureFailedMessage(request.reason));
     }
     const training = await loadOnce(request);
     document.title = training.title;

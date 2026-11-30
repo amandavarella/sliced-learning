@@ -9,12 +9,14 @@ test("kindLabel names each extractor kind", () => {
   assert.equal(kindLabel("generic", "https://github.com/o/r/actions"), "GitHub page");
   assert.equal(kindLabel("generic", "https://x.atlassian.net/browse/A-1"), "Atlassian page");
   assert.equal(kindLabel(undefined, "not a url"), "Web page");
+  assert.equal(kindLabel("article", "https://example-article.test/learning/dns"), "Web article");
 });
 
 test("siteOf picks the library badge", () => {
   assert.equal(siteOf("wiki", "https://github.com/o/r/wiki").label, "GitHub");
   assert.equal(siteOf("confluence", "https://x.atlassian.net/wiki").label, "Confluence");
   assert.equal(siteOf("generic", "https://example.com/").id, "generic");
+  assert.deepEqual(siteOf("article", "https://example-article.test/learning/dns"), { id: "generic", label: "Web page" });
 });
 
 test("skippedImagesNote is null when nothing was skipped", () => {

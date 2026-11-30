@@ -9,7 +9,8 @@
 // across a reload; lists the training in the Library; on a second click
 // reuses the tab and offers Continue (keeps progress) or Re-slice (resets
 // it); re-slices on ?reslice=1; deletes from the Library after a confirm;
-// shows the unsupported message with a link back; and logs no console errors.
+// shows the unsupported message for a chrome:// page with a link back; and
+// logs no console errors.
 //
 // Playwright cannot click the toolbar button, and a click driven from the
 // service worker does not grant activeTab. So the test loads a copy of dist/
@@ -329,14 +330,15 @@ try {
   results.emptyLibrary = await libraryPage.locator(".library-empty h2").innerText();
   await libraryPage.close();
 
-  // Unsupported pages open the reader with a short message
+  // Pages Chrome will not let an extension script open the reader with a
+  // short message naming them
   const unsupported = await waitForReader(() =>
-    worker.evaluate(() => globalThis.__handleActionClick({ id: 1, url: "https://example.com/" })),
+    worker.evaluate(() => globalThis.__handleActionClick({ id: 1, url: "chrome://extensions/" })),
   );
   await unsupported.waitForSelector(".error-message", { timeout: 15000 });
   results.unsupportedMessage = await unsupported.locator(".error-message").innerText();
   assert(
-    results.unsupportedMessage.includes("github.com") && results.unsupportedMessage.includes("Confluence"),
+    results.unsupportedMessage.includes("can't read this page") && results.unsupportedMessage.includes("Chrome Web Store"),
     `unsupported message: ${results.unsupportedMessage}`,
   );
   await unsupported.click('a:has-text("Back to your library")');

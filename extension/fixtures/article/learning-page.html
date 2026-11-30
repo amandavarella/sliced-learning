@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>What is DNS caching? | Example Learning Centre</title>
+  <meta property="og:title" content="What is DNS caching?">
+  <meta property="og:site_name" content="Example Learning Centre">
+  <link rel="stylesheet" href="/static/site.css">
+</head>
+<body>
+  <div class="cookie-banner" id="cookie-consent" role="dialog">
+    <p>NOISE-COOKIE We use cookies to improve your experience. By using this site you accept our cookie policy and our partners' use of tracking technologies.</p>
+    <button type="button">Accept all cookies</button>
+    <button type="button">Manage preferences</button>
+  </div>
+
+  <header class="site-header">
+    <a class="logo" href="/">Example Learning Centre</a>
+    <nav class="main-nav" aria-label="Main">
+      <ul>
+        <li><a href="/products/">NOISE-NAV Products</a></li>
+        <li><a href="/pricing/">Pricing</a></li>
+        <li><a href="/learning/">Learning centre</a></li>
+        <li><a href="/contact/">Contact sales</a></li>
+        <li><a href="/login/">Log in</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <div class="breadcrumbs"><a href="/learning/">Learning</a> / <a href="/learning/dns/">DNS</a> / NOISE-BREADCRUMB DNS caching</div>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <h3>NOISE-SIDEBAR In this section</h3>
+      <ul>
+        <li><a href="/learning/dns/what-is-dns/">What is DNS?</a></li>
+        <li><a href="/learning/dns/dns-records/">DNS records</a></li>
+        <li><a href="/learning/dns/dns-server-types/">DNS server types</a></li>
+        <li><a href="/learning/dns/dns-security/">DNS security</a></li>
+      </ul>
+      <div class="sidebar-promo">
+        <p>Start a free trial of our resolver service today. No credit card needed for the first month.</p>
+        <a href="/signup/">Sign up</a>
+      </div>
+    </aside>
+
+    <main id="main-content">
+      <article class="learning-article">
+        <h1>What is DNS caching?</h1>
+        <p class="byline">By Example Staff, updated 2026-11-01</p>
+
+        <p>DNS caching is the practice of keeping the answers to recent domain name lookups close to where they are needed, so that the next request for the same name can be answered without asking the authoritative servers again. Every device, browser and resolver on the path between a user and a website can keep its own cache, and each one trades a little freshness for a lot of speed. Understanding where those caches live, and how long they keep an answer, explains most of the surprises people meet when they change a DNS record and wait for the change to appear.</p>
+
+        <p>When a browser needs the address of a host name, it first checks its own memory. If the answer is not there, it asks the operating system, which keeps a cache of its own and may forward the question to a recursive resolver run by the network operator or by a public provider. The recursive resolver is where most of the heavy lifting happens: it walks the DNS hierarchy from the root servers to the top level domain servers and finally to the authoritative servers for the domain, then stores the result before handing it back.</p>
+
+        <figure>
+          <img src="/images/dns-cache-layers.png" srcset="/images/dns-cache-layers.png 1x, /images/dns-cache-layers@2x.png 2x" alt="Browser, operating system and resolver caches between a user and an authoritative server" width="640" height="320">
+          <figcaption>Each layer between the user and the authoritative server can answer from its cache.</figcaption>
+        </figure>
+
+        <h2>How long an answer is kept</h2>
+
+        <p>Every DNS record carries a time to live, or TTL, measured in seconds. A cache may keep the record until the TTL runs out, after which it must ask again. Short TTLs make changes visible quickly but send more queries to the authoritative servers, while long TTLs reduce load and make lookups faster at the cost of slower changes. Operators often lower the TTL a day or two before a planned migration, make the change, and then raise it again once the new address has settled.</p>
+
+        <p>Not every cache follows the TTL exactly. Some browsers cap how long they keep an answer, some operating systems keep negative answers (a name that does not exist) for a fixed time, and some resolvers serve a stale answer for a short while when the authoritative servers cannot be reached. These behaviours are usually helpful, because they keep sites reachable during outages, but they also mean that the TTL is an upper bound on freshness for well behaved caches rather than a promise about every client.</p>
+
+        <h2>Typical time to live values</h2>
+
+        <table>
+          <caption>Common TTL choices and what they are used for</caption>
+          <thead>
+            <tr><th>Record</th><th>Typical TTL</th><th>Reason</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>A and AAAA for a stable site</td><td>3600 seconds</td><td>Addresses rarely change, so an hour keeps load low</td></tr>
+            <tr><td>A record before a migration</td><td>300 seconds</td><td>Lets the new address appear within minutes</td></tr>
+            <tr><td>MX</td><td>14400 seconds</td><td>Mail servers change even less often than web servers</td></tr>
+            <tr><td>NS at the parent zone</td><td>172800 seconds</td><td>Delegations are set by the registry and change rarely</td></tr>
+          </tbody>
+        </table>
+
+        <h2>Checking what a resolver has cached</h2>
+
+        <p>The quickest way to see a cached answer is to ask a resolver directly and look at the TTL it returns. A resolver that answers from its cache returns the remaining time rather than the full value, so running the same query twice a few seconds apart shows the number counting down. The example below asks a public resolver for the address of a host and prints only the answer section.</p>
+
+        <div class="code-block">
+          <pre class="language-bash"><code>dig @1.1.1.1 www.example.com A +noall +answer
+# www.example.com.  2875  IN  A  93.184.215.14</code></pre>
+          <button type="button" class="copy-button">Copy</button>
+        </div>
+
+        <p>If the TTL in the answer is lower than the value configured at the authoritative server, the resolver answered from its cache. If it equals the configured value, the resolver has just fetched a fresh copy. Repeating the query against several public resolvers is a simple way to see whether a change has spread, although it says nothing about the caches inside individual browsers and operating systems.</p>
+
+        <h2>Clearing caches after a change</h2>
+
+        <p>When a change must appear sooner than the TTL allows, the caches can be cleared by hand. Browsers usually offer an internal page for this, operating systems have a command that flushes the local resolver cache, and many public resolvers provide a web form that purges a single name. None of these reach caches you do not control, which is why lowering the TTL ahead of time remains the dependable approach for planned changes.</p>
+
+        <p>Clearing a cache also has a cost. The next lookup has to travel the whole hierarchy again, which adds latency for the first request and load for the authoritative servers. On a busy network this is rarely noticeable for a single name, but flushing every cache at once after an incident can produce a burst of queries large enough to slow resolution for everyone for a few minutes.</p>
+
+        <h2>Caching and security</h2>
+
+        <p>Because caches are trusted to hand out answers on behalf of the authoritative servers, an attacker who manages to insert a false record into a cache can send many users to the wrong address. This attack is known as cache poisoning. Modern resolvers defend against it by randomising the source port and query identifier of each request, by checking that answers match the questions they asked, and increasingly by validating DNSSEC signatures, which let a resolver prove that a record really came from the owner of the zone.</p>
+
+        <p>Encrypted transports such as DNS over HTTPS and DNS over TLS protect the questions and answers between a client and its resolver from being read or changed on the way. They do not replace DNSSEC, which protects the data itself, but together they close most of the gaps that made cache poisoning practical in the past. For most site owners the practical advice is short: pick sensible TTLs, enable DNSSEC where the registrar supports it, and plan record changes far enough ahead that the caches can catch up on their own.</p>
+
+        <p><a href="#top">Back to top</a> · <a href="../dns-records/">Read next: DNS records</a></p>
+      </article>
+
+      <section class="related-articles">
+        <h2>NOISE-RELATED Related articles</h2>
+        <ul>
+          <li><a href="/learning/dns/what-is-dns/">What is DNS?</a></li>
+          <li><a href="/learning/dns/dns-security/">DNS security</a></li>
+        </ul>
+      </section>
+
+      <div class="share-links social">
+        <a href="https://social.example/share">NOISE-SHARE Share on social</a>
+      </div>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <p>NOISE-FOOTER © 2026 Example Learning Centre. All rights reserved.</p>
+    <ul>
+      <li><a href="/privacy/">Privacy policy</a></li>
+      <li><a href="/terms/">Terms of use</a></li>
+      <li><a href="/cookies/">Cookie settings</a></li>
+    </ul>
+  </footer>
+</body>
+</html>
