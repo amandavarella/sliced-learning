@@ -73,6 +73,10 @@ Images are fetched from the page, as on other sites. An image on another host th
 
 How well Readability picks the article depends on the site's markup. Only the synthetic fixture in `fixtures/article/` has been tested; check a new site by looking at the first and last segment.
 
+## When a capture fails
+
+On any site, a capture that starts and then fails opens the reader with "Sliced Learning could not capture this page", the reason, and a link back to the Library. This covers the capture script throwing, a page that returns no content, a tab that goes away part way, and storage refusing the write. The error is also logged in the service worker console. A page Chrome will not let the extension read opens the unsupported message instead.
+
 ## Library
 
 Open `reader.html` with no query (the brand button in the reader, the "Back to your library" link, or `chrome-extension://<id>/reader.html`) to see every training stored in this profile, most recently studied first (by the last progress save, else the capture date). Each row shows:
@@ -182,7 +186,7 @@ Set `HEADED=1` to watch it and `SMOKE_URL` to capture another page.
 
 `scripts/e2e-confluence-mock.mjs` (`npm run e2e:confluence`, same environment variables) needs no network. It starts a local mock Confluence (rendered page, v2 page endpoint, v1 content search, attachment downloads, all but the page behind a mock session cookie) and routes `https://mock.atlassian.net/*` to it with Playwright. It captures three pages, one per route (`api-v2`, `api-v1`, `dom`), and checks kind, route, title, segment count, inlined images, the storage key and that no macro markup is left.
 
-`scripts/e2e-article-mock.mjs` (`npm run e2e:article`, same environment variables) needs no network. Playwright answers `https://example-article.test/learning/dns/dns-caching/` with `fixtures/article/learning-page.html`, its images with a 1x1 PNG, and aborts every other request; like the GitHub e2e it loads a temporary copy of `dist/` with host access to the fake site. It checks the stored training (kind `article`, title, at least two segments, no banner, navigation, sidebar or footer text, the table, the code block's `language-bash` class, the image inlined, the storage key), the reader's "Web article" line, that the live page was not changed, and that a `chrome://` URL and a tab the capture script cannot be injected into both open the unsupported message. It never loads a real site: bot-protected sites such as Cloudflare's block automated browsers, which is the reason the extension reads pages from your own tab. `SCREENSHOT_DIR=<dir>` keeps `article-reader.png`.
+`scripts/e2e-article-mock.mjs` (`npm run e2e:article`, same environment variables) needs no network. Playwright answers `https://example-article.test/learning/dns/dns-caching/` with `fixtures/article/learning-page.html`, its images with a 1x1 PNG, and aborts every other request; like the GitHub e2e it loads a temporary copy of `dist/` with host access to the fake site. It checks the stored training (kind `article`, title, at least two segments, no banner, navigation, sidebar or footer text, the table, the code block's `language-bash` class, the image inlined, the storage key), the reader's "Web article" line, that the live page was not changed, that a `chrome://` URL and a tab the capture script cannot be injected into both open the unsupported message, and that a capture which fails part way (the test makes storage refuse the write) opens the reader with the reason. It never loads a real site: bot-protected sites such as Cloudflare's block automated browsers, which is the reason the extension reads pages from your own tab. `SCREENSHOT_DIR=<dir>` keeps `article-reader.png`.
 
 `scripts/e2e-mermaid.mjs` (`npm run e2e:mermaid`, same environment variables) needs no network. Playwright answers the mermaid README URL with `fixtures/github/blob-mermaid.html` and aborts every other request. The script opens each segment with a Mermaid block and checks that the reader drew at least one `figure.mermaid-diagram svg`, left no `code.language-mermaid`, kept a source disclosure per figure, redrew the figures for the dark scheme, fits them in the normal and wide layouts, and logged no CSP or eval error. `SCREENSHOT_DIR=<dir>` keeps `mermaid-reader.png` and `mermaid-reader-dark.png`.
 
@@ -204,7 +208,7 @@ When `training:<key>` and a newer `capture:<key>` both exist, the reader asks wh
 | File | Role |
 |---|---|
 | `src/manifest.json` | Manifest V3 |
-| `src/background.js` | Toolbar click: capturable check, capture (unsupported reader when injection is refused), store, open or focus the reader; image fetches the page cannot make |
+| `src/background.js` | Toolbar click: capturable check, capture (unsupported reader when injection is refused, a reader message with the reason when the capture fails), store, open or focus the reader; image fetches the page cannot make |
 | `src/capture.js` | Injected capture: extract, clean, inline images |
 | `src/extractors/index.js` | Picks the extractor by host: GitHub, Confluence, else article; generic as the fallback |
 | `src/extractors/github.js` | GitHub page kinds, body selectors and titles |

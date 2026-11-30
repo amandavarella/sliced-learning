@@ -56,32 +56,39 @@ const capture = async (tabId) => {
   return injection.result;
 };
 
+// Why a capture failed, for the reader's message. Kept short: it travels in
+// the reader URL.
+const failureReason = (error) => String(error?.message || error || "Unknown error").slice(0, 300);
+
 export const handleActionClick = async (tab) => {
   const unsupported = () => openOrFocusReader(readerUrl({ unsupported: "1" }));
   if (!tab?.id || !isCapturableUrl(tab.url)) {
     return unsupported();
   }
 
-  const key = normaliseUrl(tab.url);
-  let result;
   try {
-    result = await capture(tab.id);
+    const key = normaliseUrl(tab.url);
+    const result = await capture(tab.id);
+    // Stored even when a training already exists: the reader then asks whether
+    // to continue the saved training or re-slice from this capture
+    await writeCapture(key, { ...result, sourceUrl: result.sourceUrl || tab.url });
+    return await openOrFocusReader(readerUrl({ key }));
   } catch (error) {
     if (error instanceof CannotScriptPageError) {
       console.warn("Sliced Learning cannot read this page:", error.message);
       return unsupported();
     }
-    throw error;
+    // Any other failure (the capture script threw, the page returned nothing,
+    // the tab went away, storage refused the write) opens the reader with the
+    // reason. Without this the click would appear to do nothing.
+    console.error("Sliced Learning could not capture this page", error);
+    return openOrFocusReader(readerUrl({ failed: "1", reason: failureReason(error) }));
   }
-  // Stored even when a training already exists: the reader then asks whether
-  // to continue the saved training or re-slice from this capture
-  await writeCapture(key, { ...result, sourceUrl: result.sourceUrl || tab.url });
-  return openOrFocusReader(readerUrl({ key }));
 };
 
 chrome.action.onClicked.addListener((tab) => {
   handleActionClick(tab).catch((error) => {
-    console.error("Sliced Learning could not capture this page", error);
+    console.error("Sliced Learning could not open the reader", error);
   });
 });
 

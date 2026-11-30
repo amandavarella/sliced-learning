@@ -198,6 +198,34 @@ try {
   );
   if (leftover.length) problems.push(`a refused injection stored ${leftover.join(", ")}`);
   await refused.close();
+
+  // A capture that starts and then fails (here storage refuses the write)
+  // opens the reader with the reason instead of doing nothing
+  const failing = await context.newPage();
+  await failing.goto(PAGE_URL, { waitUntil: "load" });
+  const failed = await waitForReader(() =>
+    worker.evaluate(async (pageUrl) => {
+      const area = chrome.storage.local;
+      const realSet = area.set;
+      area.set = () => Promise.reject(new Error("Simulated storage failure"));
+      try {
+        const [tab] = await chrome.tabs.query({ url: pageUrl });
+        await globalThis.__handleActionClick(tab);
+      } finally {
+        area.set = realSet;
+      }
+    }, PAGE_URL),
+  );
+  await failed.waitForSelector(".error-message", { timeout: 15000 });
+  result.failedMessage = await failed.locator(".error-message").innerText();
+  if (
+    !result.failedMessage.includes("could not capture this page") ||
+    !result.failedMessage.includes("Simulated storage failure")
+  ) {
+    problems.push(`capture failure message: ${result.failedMessage}`);
+  }
+  await failed.close();
+  await failing.close();
 } catch (error) {
   problems.push(String(error?.message || error));
 } finally {
