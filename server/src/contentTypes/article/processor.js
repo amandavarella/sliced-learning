@@ -2,9 +2,19 @@ import axios from "axios";
 import { JSDOM } from "jsdom";
 import { Readability } from "@mozilla/readability";
 import { sliceHtml } from "../../utils/slicing.js";
+import { describeFetchFailure } from "../../utils/sourceErrors.js";
 
 const fetchHtml = async (url) => {
-  const { data } = await axios.get(url, {
+  const { data } = await requestHtml(url).catch((error) => {
+    // A refusal from the site becomes a message the reader can act on
+    throw describeFetchFailure(error, url) || error;
+  });
+
+  return data;
+};
+
+const requestHtml = (url) =>
+  axios.get(url, {
     responseType: "text",
     headers: {
       "User-Agent":
@@ -13,9 +23,6 @@ const fetchHtml = async (url) => {
       "Accept-Language": "en-US,en;q=0.9",
     },
   });
-
-  return data;
-};
 
 // Common lazy-loading attributes we should promote into actual src values.
 const IMAGE_SOURCE_ATTRIBUTES = [

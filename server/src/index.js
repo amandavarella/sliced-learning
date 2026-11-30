@@ -8,6 +8,7 @@ import {
   loadTraining,
   updateTrainingProgress,
 } from "./utils/storage.js";
+import { EXTENSION_FALLBACK_HINT } from "./utils/sourceErrors.js";
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -100,8 +101,23 @@ app.post("/api/process", async (request, response) => {
       errorName: error.name,
       errorStack: error.stack,
     });
+    // Errors that carry a userMessage explain a failure the reader can act
+    // on, such as a site that blocks automated readers
+    if (error.userMessage) {
+      response.status(error.statusCode || 422).json({
+        error: error.userMessage,
+        reason: error.reason,
+      });
+      return;
+    }
+    // Any other article failure: the page may still open in a browser, which
+    // is where the extension reads it. Videos and Drive folders have no such
+    // route, so they keep the plain message.
+    const isArticle = detectContentType(String(request.body?.url).trim())?.type === "article";
     response.status(500).json({
-      error: "Unable to process the provided URL.",
+      error: isArticle
+        ? `Unable to process the provided URL. ${EXTENSION_FALLBACK_HINT}`
+        : "Unable to process the provided URL.",
       details: error.message,
     });
   }
