@@ -1,10 +1,10 @@
 # Sliced Learning Chrome extension
 
-Slices GitHub and Confluence Cloud pages into training segments inside your browser. Click the toolbar button on a supported page: the extension reads the rendered page from the logged-in tab, opens the Sliced Learning reader in a new tab, and slices the page there. The text and your progress stay in this Chrome profile (`chrome.storage.local`). Nothing is sent to the Sliced Learning server.
+Slices the page you have open into training segments inside your browser. Click the toolbar button on any web page: the extension reads the rendered page from your tab (signed in, past any bot challenge), opens the Sliced Learning reader in a new tab, and slices the page there. The text and your progress stay in this Chrome profile (`chrome.storage.local`). Nothing is sent to the Sliced Learning server.
 
-Supported hosts: `github.com` and any Confluence Cloud site on `*.atlassian.net` (built for `envato.atlassian.net`). On any other page the button opens the reader with a message naming the supported sites and a link to the Library.
+Capturable pages: any `http` or `https` URL. `github.com` and Confluence Cloud sites on `*.atlassian.net` (built for `envato.atlassian.net`) have their own extractors; every other site goes through the article extractor (see "Other sites" below). Chrome does not let extensions read its own pages (`chrome://`, `about:`), other extensions (`chrome-extension://`), local files (`file:`) or the Chrome Web Store. On those, or when Chrome refuses to inject the capture script, the button opens the reader with a message saying which pages cannot be read and a link to the Library.
 
-Status: all seven phases of [the plan](../docs/chrome-extension-plan.md) are built. GitHub and Confluence Cloud pages have their own extractors. A supported host with a page the extractors do not recognise (a Confluence space overview, a Jira page on `atlassian.net`) uses the generic capture (the first of `article.markdown-body`, `main`, `body`).
+Status: all seven phases of [the plan](../docs/chrome-extension-plan.md) are built, plus the any-page change of 2026-11-30. A GitHub or Atlassian page the site extractor does not recognise (a Confluence space overview, a Jira page on `atlassian.net`) uses the generic capture (the first of `article.markdown-body`, `main`, `body`), as before; the article extractor is not tried on those hosts.
 
 ## Supported GitHub pages
 
@@ -59,12 +59,26 @@ Only the expand and info macro class names are confirmed in Atlassian documentat
 
 **What to check on first real use.** Whether `via` is `api-v2` (stored in `training:<key>.extraction`), whether macros come through as the table above says, and whether attachment images were inlined (`stats.inlined`). The checklist with DevTools snippets is in the plan under "First manual test on envato.atlassian.net".
 
+## Other sites
+
+Every host other than `github.com` and `*.atlassian.net` uses `src/extractors/article.js`, kind `article` ("Web article" in the reader; the Library badge says "Web page"). It runs `@mozilla/readability` 0.6, the version the server uses for articles, to keep the article and drop navigation, headers, sidebars, cookie banners, related links and footers.
+
+- Readability rewrites the document it reads, so it runs on `document.cloneNode(true)`. The live page is not changed, and the clone has no browsing context, so nothing in it loads or runs.
+- The title is Readability's (from the page title and headings), else `og:title` or `document.title`.
+- Readability strips class attributes. `language-*` and `lang-*` classes on `pre` and `code` are kept aside and put back on the `code` element, so a Mermaid block still draws in the reader.
+- When Readability finds nothing or under 200 characters of text, the generic capture runs instead and the kind is `generic`.
+- The result goes through the same `cleanBody` as GitHub pages, which makes `href`, `src` and `srcset` absolute. Its GitHub-specific steps leave an article's content alone (`src/extractors/article.test.js` checks this).
+
+Images are fetched from the page, as on other sites. An image on another host that sends no CORS headers cannot be inlined and keeps its URL (counted as `fetch-failed`); there is no host permission for a service worker fallback outside `*.githubusercontent.com`.
+
+How well Readability picks the article depends on the site's markup. Only the synthetic fixture in `fixtures/article/` has been tested; check a new site by looking at the first and last segment.
+
 ## Library
 
 Open `reader.html` with no query (the brand button in the reader, the "Back to your library" link, or `chrome-extension://<id>/reader.html`) to see every training stored in this profile, most recently studied first (by the last progress save, else the capture date). Each row shows:
 
 - the title, which opens the training (`reader.html?key=<key>`)
-- a site badge (GitHub, Confluence, Atlassian for other `atlassian.net` pages, or Web page) and the page kind ("GitHub issue", "Confluence page")
+- a site badge (GitHub, Confluence, Atlassian for other `atlassian.net` pages, or Web page) and the page kind ("GitHub issue", "Confluence page", "Web article")
 - the capture date and "n of m done" with a progress bar
 - **Delete**, which asks "Delete this training and its progress?" first. Confirming removes `training:<key>` and any `capture:<key>` still waiting for it. It cannot be undone; capture the page again to get it back, with progress reset.
 
@@ -101,7 +115,7 @@ Images are inlined into the training as `data:` URLs during the capture, because
 | Per training | 20 MB | Later images keep their URLs |
 | Per request | 15 s | The image keeps its URL |
 
-An image also keeps its URL when the response is not an image or the fetch fails. Each image is fetched from the page first, where your GitHub or Confluence cookies apply. Some GitHub image hosts (`private-user-images.githubusercontent.com` for uploads, `camo.githubusercontent.com` for proxied external images) send no CORS headers, so the page cannot read them; for those the capture asks the service worker, which may fetch from `*.githubusercontent.com` through the manifest's host permission. Same-origin images, such as Confluence attachments under `/wiki/download/`, are fetched with `credentials: "include"`; cross-origin images keep the fetch default, which sends no cookies. The counts are stored with the capture as `stats`: `{ inlined, skipped, bytes, reasons }`, where `reasons` counts skips by `fetch-failed`, `not-image`, `too-large` and `total-cap`.
+An image also keeps its URL when the response is not an image or the fetch fails. Each image is fetched from the page first, where the site's cookies apply (your GitHub or Confluence login, for example). Some GitHub image hosts (`private-user-images.githubusercontent.com` for uploads, `camo.githubusercontent.com` for proxied external images) send no CORS headers, so the page cannot read them; for those the capture asks the service worker, which may fetch from `*.githubusercontent.com` through the manifest's host permission. Same-origin images, such as Confluence attachments under `/wiki/download/`, are fetched with `credentials: "include"`; cross-origin images keep the fetch default, which sends no cookies. The counts are stored with the capture as `stats`: `{ inlined, skipped, bytes, reasons }`, where `reasons` counts skips by `fetch-failed`, `not-image`, `too-large` and `total-cap`.
 
 ## Build
 
@@ -127,7 +141,7 @@ The build writes `extension/dist/`:
 3. Click **Load unpacked** and pick `extension/dist`.
 4. After a rebuild, press the reload icon on the extension card.
 
-The manifest asks for `activeTab`, `scripting`, `storage` and `unlimitedStorage`, plus one host permission, `https://*.githubusercontent.com/*`, so the service worker can fetch GitHub images the page cannot read (see Images above). It has no host permission for github.com or Confluence: the page is only read when you click the button.
+The manifest asks for `activeTab`, `scripting`, `storage` and `unlimitedStorage`, plus one host permission, `https://*.githubusercontent.com/*`, so the service worker can fetch GitHub images the page cannot read (see Images above). It has no host permission for github.com, Confluence or any other site: the page is only read when you click the button, through `activeTab`.
 
 ## Tests
 
@@ -135,7 +149,7 @@ The manifest asks for `activeTab`, `scripting`, `storage` and `unlimitedStorage`
 npm test
 ```
 
-Runs the extractor, cleaning and image inlining tests (`src/**/*.test.js`) with `node --test` and jsdom, against the fixtures in `fixtures/github/` and `fixtures/confluence/`. The Confluence tests answer the REST API with a fake `fetchImpl`. The fixtures hold the body element only, so `src/extractors/testPages.js` wraps each in the bit of page structure its selectors need.
+Runs the extractor, cleaning and image inlining tests (`src/**/*.test.js`) with `node --test` and jsdom, against the fixtures in `fixtures/github/`, `fixtures/confluence/` and `fixtures/article/`. The Confluence tests answer the REST API with a fake `fetchImpl`. The fixtures hold the body element only, so `src/extractors/testPages.js` wraps each in the bit of page structure its selectors need.
 
 ## Smoke test
 
@@ -146,7 +160,7 @@ Runs the extractor, cleaning and image inlining tests (`src/**/*.test.js`) with 
 - a second click reuses the tab and shows the banner; Continue keeps progress and removes the capture
 - a third click and Re-slice reset progress; `?reslice=1` re-slices without asking and leaves the address
 - the Library lists the training with "1 of 3 done" above an older Confluence training written into storage by the test, a row opens its training, and Delete (after Cancel once) removes the training and its waiting capture
-- an unsupported page names the supported sites and links back to the Library
+- a `chrome://` page opens the unsupported message, which names the pages that cannot be read, with a link back to the Library
 - the reader logs no console errors It needs network access to github.com. It is not run in CI.
 
 ```bash
@@ -168,6 +182,8 @@ Set `HEADED=1` to watch it and `SMOKE_URL` to capture another page.
 
 `scripts/e2e-confluence-mock.mjs` (`npm run e2e:confluence`, same environment variables) needs no network. It starts a local mock Confluence (rendered page, v2 page endpoint, v1 content search, attachment downloads, all but the page behind a mock session cookie) and routes `https://mock.atlassian.net/*` to it with Playwright. It captures three pages, one per route (`api-v2`, `api-v1`, `dom`), and checks kind, route, title, segment count, inlined images, the storage key and that no macro markup is left.
 
+`scripts/e2e-article-mock.mjs` (`npm run e2e:article`, same environment variables) needs no network. Playwright answers `https://example-article.test/learning/dns/dns-caching/` with `fixtures/article/learning-page.html`, its images with a 1x1 PNG, and aborts every other request; like the GitHub e2e it loads a temporary copy of `dist/` with host access to the fake site. It checks the stored training (kind `article`, title, at least two segments, no banner, navigation, sidebar or footer text, the table, the code block's `language-bash` class, the image inlined, the storage key), the reader's "Web article" line, that the live page was not changed, and that a `chrome://` URL and a tab the capture script cannot be injected into both open the unsupported message. It never loads a real site: bot-protected sites such as Cloudflare's block automated browsers, which is the reason the extension reads pages from your own tab. `SCREENSHOT_DIR=<dir>` keeps `article-reader.png`.
+
 `scripts/e2e-mermaid.mjs` (`npm run e2e:mermaid`, same environment variables) needs no network. Playwright answers the mermaid README URL with `fixtures/github/blob-mermaid.html` and aborts every other request. The script opens each segment with a Mermaid block and checks that the reader drew at least one `figure.mermaid-diagram svg`, left no `code.language-mermaid`, kept a source disclosure per figure, redrew the figures for the dark scheme, fits them in the normal and wide layouts, and logged no CSP or eval error. `SCREENSHOT_DIR=<dir>` keeps `mermaid-reader.png` and `mermaid-reader-dark.png`.
 
 ## Storage layout
@@ -179,7 +195,7 @@ All data lives in `chrome.storage.local`. `<key>` is the page URL normalised by 
 | `capture:<key>` | `{ title, html, sourceUrl, capturedAt, kind, stats, extraction }` | service worker, on each click | by the reader once it slices the capture, on Continue, or with the training on Delete |
 | `training:<key>` | `{ payload, progress, capturedAt, progressUpdatedAt, stats, extraction }` | reader, after slicing; progress on every move | Delete in the Library |
 
-`payload` has the shape the server returns from `POST /api/process` (`type`, `title`, `sourceUrl`, `segmentMinutes`, `totalSegments`, `totalWords`, `segments[]`), plus `sourceKind`, the extractor's page kind (`confluence` for Confluence pages). `extraction` is `{ via, format, apiErrors }` for Confluence (`format` is `export_view` or `view`, `apiErrors` lists why the API routes failed on a `dom` capture) and `null` elsewhere. `type` is always `"article"`. `progress` is `{ completed: boolean[], activeIndex }`. `progressUpdatedAt` is the ISO time of the last progress save (the capture time until then) and orders the Library.
+`payload` has the shape the server returns from `POST /api/process` (`type`, `title`, `sourceUrl`, `segmentMinutes`, `totalSegments`, `totalWords`, `segments[]`), plus `sourceKind`, the extractor's page kind (`confluence` for Confluence pages, `article` for other sites read with Readability). `extraction` is `{ via, format, apiErrors }` for Confluence (`format` is `export_view` or `view`, `apiErrors` lists why the API routes failed on a `dom` capture) and `null` elsewhere. `type` is always `"article"`. `progress` is `{ completed: boolean[], activeIndex }`. `progressUpdatedAt` is the ISO time of the last progress save (the capture time until then) and orders the Library.
 
 When `training:<key>` and a newer `capture:<key>` both exist, the reader asks whether to continue or re-slice (see above).
 
@@ -188,13 +204,14 @@ When `training:<key>` and a newer `capture:<key>` both exist, the reader asks wh
 | File | Role |
 |---|---|
 | `src/manifest.json` | Manifest V3 |
-| `src/background.js` | Toolbar click: site check, capture, store, open or focus the reader; image fetches the page cannot make |
+| `src/background.js` | Toolbar click: capturable check, capture (unsupported reader when injection is refused), store, open or focus the reader; image fetches the page cannot make |
 | `src/capture.js` | Injected capture: extract, clean, inline images |
-| `src/extractors/index.js` | Picks the extractor by host |
+| `src/extractors/index.js` | Picks the extractor by host: GitHub, Confluence, else article; generic as the fallback |
 | `src/extractors/github.js` | GitHub page kinds, body selectors and titles |
 | `src/extractors/confluence.js` | Confluence page id, REST API routes, DOM fallback and titles |
 | `src/extractors/cleanConfluence.js` | Turns Confluence macros into plain HTML, resolves attachment URLs |
-| `src/extractors/generic.js` | Fallback capture for other pages |
+| `src/extractors/article.js` | Readability article capture for sites without their own extractor |
+| `src/extractors/generic.js` | Fallback capture when no extractor finds a body |
 | `src/extractors/clean.js` | Strips GitHub UI, replaces diagrams, absolutises URLs |
 | `src/extractors/inlineImages.js` | Inlines images as data URLs within the caps |
 | `src/imageFetch.js` | Page fetch with the service worker fallback |
@@ -205,6 +222,6 @@ When `training:<key>` and a newer `capture:<key>` both exist, the reader asks wh
 | `src/storage.js` | Storage keys and helpers |
 | `../client/src/components/Library.jsx` | The Library, shown when a training source has `capabilities.library` |
 | `src/urlKey.js` | URL normalisation into storage keys |
-| `src/sites.js` | Supported-host check (`github.com`, `*.atlassian.net`) |
+| `src/sites.js` | Capturable-page check (any http or https page but the Web Store) and the GitHub and Confluence host checks |
 | `vite.reader.config.js` | App build for the reader |
 | `vite.scripts.config.js` | IIFE builds for `background.js` and `capture.js` |

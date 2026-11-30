@@ -17,7 +17,7 @@ import {
 } from "./storage.js";
 
 const UNSUPPORTED_MESSAGE =
-  "Sliced Learning can't slice this page. It works on GitHub (Markdown files, READMEs, wikis, issues and pull requests on github.com) and on Confluence Cloud pages (<site>.atlassian.net/wiki). Open one of those and click the toolbar button again.";
+  "Sliced Learning can't read this page. Chrome does not let extensions read its own pages (chrome:// and about: pages, other extensions), local files or the Chrome Web Store. Open a web page (http or https) and click the toolbar button again.";
 const MISSING_MESSAGE =
   "Nothing has been captured for this page yet. Open the page and click the Sliced Learning toolbar button.";
 

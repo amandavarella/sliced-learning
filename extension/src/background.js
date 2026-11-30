@@ -1,8 +1,8 @@
-// Service worker. Handles the toolbar click: checks the page is supported,
+// Service worker. Handles the toolbar click: checks the page can be captured,
 // injects capture.js, stores the capture and opens the reader. Slicing does
 // not happen here because a service worker has no DOMParser; the reader page
 // slices the capture when it opens.
-import { isSupportedUrl } from "./sites.js";
+import { isCapturableUrl } from "./sites.js";
 import { normaliseUrl } from "./urlKey.js";
 import { writeCapture } from "./storage.js";
 import { FETCH_IMAGE_MESSAGE, fetchImageInWorker } from "./imageFetch.js";
@@ -32,9 +32,18 @@ const openOrFocusReader = async (url) => {
   return chrome.tabs.create({ url });
 };
 
+// Thrown when Chrome refuses to run the capture script in the tab, for
+// example on a host an enterprise policy blocks or a page sites.js does not
+// know is restricted. The click then opens the unsupported reader.
+class CannotScriptPageError extends Error {}
+
 const capture = async (tabId) => {
   const target = { tabId };
-  await chrome.scripting.executeScript({ target, files: ["capture.js"] });
+  try {
+    await chrome.scripting.executeScript({ target, files: ["capture.js"] });
+  } catch (error) {
+    throw new CannotScriptPageError(String(error?.message || error));
+  }
   const [injection] = await chrome.scripting.executeScript({
     target,
     // The capture is async (image inlining); executeScript waits for the
@@ -48,12 +57,22 @@ const capture = async (tabId) => {
 };
 
 export const handleActionClick = async (tab) => {
-  if (!tab?.id || !isSupportedUrl(tab.url)) {
-    return openOrFocusReader(readerUrl({ unsupported: "1" }));
+  const unsupported = () => openOrFocusReader(readerUrl({ unsupported: "1" }));
+  if (!tab?.id || !isCapturableUrl(tab.url)) {
+    return unsupported();
   }
 
   const key = normaliseUrl(tab.url);
-  const result = await capture(tab.id);
+  let result;
+  try {
+    result = await capture(tab.id);
+  } catch (error) {
+    if (error instanceof CannotScriptPageError) {
+      console.warn("Sliced Learning cannot read this page:", error.message);
+      return unsupported();
+    }
+    throw error;
+  }
   // Stored even when a training already exists: the reader then asks whether
   // to continue the saved training or re-slice from this capture
   await writeCapture(key, { ...result, sourceUrl: result.sourceUrl || tab.url });

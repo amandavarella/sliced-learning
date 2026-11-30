@@ -10,6 +10,7 @@ const KIND_LABELS = {
   issue: "GitHub issue",
   pr: "GitHub pull request",
   confluence: "Confluence page",
+  article: "Web article",
 };
 
 const GITHUB_KINDS = new Set(["blob", "repo-readme", "folder-readme", "wiki", "issue", "pr"]);

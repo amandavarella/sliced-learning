@@ -14,7 +14,7 @@ import {
 } from "./confluence.js";
 import { cleanExtracted, extractPage } from "./index.js";
 import { makeDocument } from "./testPages.js";
-import { isSupportedUrl } from "../sites.js";
+import { isConfluenceHost } from "../sites.js";
 import { normaliseUrl } from "../urlKey.js";
 
 const fixture = (name) =>
@@ -92,13 +92,14 @@ test("detectConfluencePage reads the page id from both URL forms", () => {
   }
 });
 
-test("sites.js accepts any *.atlassian.net site and nothing that only looks like one", () => {
-  assert.equal(isSupportedUrl(PAGE_URL), true);
-  assert.equal(isSupportedUrl("https://envato.atlassian.net/wiki/home"), true);
-  assert.equal(isSupportedUrl("https://atlassian.net/wiki"), false);
-  assert.equal(isSupportedUrl("https://a.b.atlassian.net/wiki"), false);
-  assert.equal(isSupportedUrl("https://mock.atlassian.net.evil.test/wiki"), false);
-  assert.equal(isSupportedUrl("https://github.com/a/b"), true);
+test("sites.js treats any *.atlassian.net site as Confluence and nothing that only looks like one", () => {
+  const host = (url) => new URL(url).hostname;
+  assert.equal(isConfluenceHost(host(PAGE_URL)), true);
+  assert.equal(isConfluenceHost(host("https://envato.atlassian.net/wiki/home")), true);
+  assert.equal(isConfluenceHost(host("https://atlassian.net/wiki")), false);
+  assert.equal(isConfluenceHost(host("https://a.b.atlassian.net/wiki")), false);
+  assert.equal(isConfluenceHost(host("https://mock.atlassian.net.evil.test/wiki")), false);
+  assert.equal(isConfluenceHost(host("https://github.com/a/b")), false);
 });
 
 test("normaliseUrl drops the Confluence title slug and the hash", () => {
