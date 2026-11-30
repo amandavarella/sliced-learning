@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SourceFetchError, describeFetchFailure } from "./sourceErrors.js";
+import { EXTENSION_HINT, SourceFetchError, describeFetchFailure } from "./sourceErrors.js";
 
 const URL = "https://www.cloudflare.com/learning/dns/dns-cache-poisoning/";
 
@@ -17,6 +17,7 @@ test("a Cloudflare challenge is reported as a site that blocks automated readers
   assert.equal(result.statusCode, 422);
   assert.equal(result.upstreamStatus, 403);
   assert.match(result.userMessage, /^www\.cloudflare\.com blocks automated readers/);
+  assert.ok(result.userMessage.endsWith(EXTENSION_HINT));
 });
 
 test("the challenge header is read from a Headers-like object too", () => {
@@ -31,6 +32,7 @@ test("a plain 403 is reported as refused access", () => {
 
   assert.equal(result.reason, "forbidden");
   assert.match(result.userMessage, /refused access to this page \(HTTP 403\)/);
+  assert.ok(result.userMessage.endsWith(EXTENSION_HINT));
 });
 
 test("a 404 asks the reader to check the address", () => {
@@ -38,6 +40,7 @@ test("a 404 asks the reader to check the address", () => {
 
   assert.equal(result.reason, "not-found");
   assert.match(result.userMessage, /HTTP 404/);
+  assert.ok(!result.userMessage.includes(EXTENSION_HINT));
 });
 
 test("a 429 without a challenge is reported as rate limiting", () => {

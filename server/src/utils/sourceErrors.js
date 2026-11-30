@@ -17,6 +17,15 @@ export class SourceFetchError extends Error {
   }
 }
 
+// The extension reads the page from the reader's own tab, so it works where
+// the server is refused
+export const EXTENSION_HINT =
+  "To slice it, open the page in Chrome and click the Sliced Learning extension button.";
+
+// For failures with no known cause: the page may not open anywhere
+export const EXTENSION_FALLBACK_HINT =
+  "If the page opens in Chrome, click the Sliced Learning extension button there to slice it.";
+
 const headerOf = (headers, name) => {
   if (!headers) {
     return "";
@@ -51,14 +60,14 @@ export const describeFetchFailure = (error, url) => {
 
   if (isBotChallenge(status, error.response.headers)) {
     return new SourceFetchError(
-      `${host} blocks automated readers, so this page cannot be sliced from a link. It only opens in a browser.`,
+      `${host} blocks automated readers, so this page cannot be sliced from a link. ${EXTENSION_HINT}`,
       { ...options, reason: "bot-challenge" },
     );
   }
 
   if (status === 401 || status === 403) {
     return new SourceFetchError(
-      `${host} refused access to this page (HTTP ${status}). It may need a login or block automated readers.`,
+      `${host} refused access to this page (HTTP ${status}). It may need a login or block automated readers. ${EXTENSION_HINT}`,
       { ...options, reason: "forbidden" },
     );
   }
