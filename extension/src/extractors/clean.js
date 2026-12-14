@@ -4,6 +4,9 @@
 // - Drops GitHub UI inside rendered Markdown: heading permalinks, copy
 //   buttons with their tooltips and screen reader labels, and the overlay
 //   toggles around rendered diagrams.
+// - Keeps the page's anchors: a heading takes the id of its permalink, and
+//   GitHub's "user-content-" id prefix is dropped, so ids match the #anchors
+//   used in the page's own links and in its address.
 // - Replaces rendered diagrams (Mermaid and the other viewscreen formats),
 //   which live in a cross-origin iframe the capture cannot read, with their
 //   source as a code block plus a link to the original page.
@@ -228,7 +231,8 @@ export const absolutise = (root, baseUrl) => {
   for (const node of all) {
     for (const attribute of ["href", "src"]) {
       const value = node.getAttribute(attribute);
-      // In-page anchors point at the original page, which is where they work
+      // In-page anchors become <page url>#<id>; the reader follows those
+      // inside the training (client/src/utils/anchors.js)
       if (value !== null && value.trim()) {
         node.setAttribute(attribute, resolveUrl(value.trim(), baseUrl));
       }
@@ -262,10 +266,37 @@ const preferCanonicalImages = (root, baseUrl) => {
   }
 };
 
+const HEADINGS = "h1, h2, h3, h4, h5, h6";
+const GITHUB_ID_PREFIX = "user-content-";
+
+// GitHub puts a heading's anchor id on the permalink beside it (older
+// markup: inside it), which is removed as UI. Move the id to the heading
+// first. GitHub also prefixes every id in rendered Markdown with
+// "user-content-" while links and the address use the bare name (its own
+// script maps one to the other), so drop the prefix where the bare id is free.
+const keepAnchors = (root) => {
+  for (const anchor of root.querySelectorAll("a.anchor[id]")) {
+    const heading = anchor.closest(HEADINGS) || anchor.closest("div.markdown-heading")?.querySelector(HEADINGS);
+    if (heading && !heading.id) {
+      heading.id = anchor.id;
+      anchor.removeAttribute("id");
+    }
+  }
+  const taken = new Set(Array.from(root.querySelectorAll("[id]"), (node) => node.id));
+  for (const node of root.querySelectorAll(`[id^="${GITHUB_ID_PREFIX}"]`)) {
+    const bare = node.id.slice(GITHUB_ID_PREFIX.length);
+    if (bare && !taken.has(bare)) {
+      taken.add(bare);
+      node.id = bare;
+    }
+  }
+};
+
 export const cleanBody = (bodyElement, baseUrl) => {
   const clone = bodyElement.cloneNode(true);
 
   replaceDiagrams(clone, baseUrl);
+  keepAnchors(clone);
 
   for (const node of Array.from(clone.querySelectorAll(NOISE_SELECTORS.join(",")))) {
     node.remove();

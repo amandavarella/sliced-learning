@@ -969,6 +969,12 @@ svg {
   max-width: none;
 }
 
+/* A section reached through an anchor of the original page stops a little
+   below the top edge */
+.article-segment-content [id] {
+  scroll-margin-top: 1.25rem;
+}
+
 /* Reading margins: the reader dragged the card edges (MarginHandles). The
    margins come from reader settings as custom properties on .content and
    apply to wide and normal trainings alike; the text drops its reading

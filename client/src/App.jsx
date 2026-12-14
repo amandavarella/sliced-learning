@@ -30,6 +30,12 @@ import { useReaderSettings } from "./hooks/useReaderSettings.js";
 import { useReadingMargins } from "./hooks/useReadingMargins.js";
 import { useTrainingSource } from "./trainingSource/index.js";
 import { formatShortDateTime } from "./utils/formatDate.js";
+import {
+  buildAnchorIndex,
+  findAnchorElement,
+  resolveAnchor,
+  samePageAnchor,
+} from "./utils/anchors.js";
 import "./App.css";
 
 const DEFAULT_TITLE = "Sliced Learning";
@@ -144,6 +150,8 @@ function App() {
   const lastPersistRef = useRef(null);
   const segmentViewRef = useRef(null);
   const previousIndexRef = useRef(null);
+  const pendingAnchorRef = useRef(null);
+  const openedAnchorRef = useRef(null);
 
   const activeSegment = useMemo(() => {
     if (!training) {
@@ -322,6 +330,50 @@ function App() {
     }));
   };
 
+  // Anchors of the original page: which segment holds each element id
+  const segments = training?.segments;
+  const anchorIndex = useMemo(() => buildAnchorIndex(segments), [segments]);
+
+  const scrollToAnchor = useCallback((id, behavior) => {
+    const node = findAnchorElement(segmentViewRef.current, id);
+    if (!node) {
+      return;
+    }
+    const prefersReducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    node.scrollIntoView({
+      behavior: behavior || (prefersReducedMotion ? "auto" : "smooth"),
+      block: "start",
+    });
+  }, []);
+
+  // A link to a section of the same page moves inside the training (to the
+  // segment that holds the section) instead of opening the original page
+  const handleContentClick = (event) => {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    ) {
+      return;
+    }
+    const link = event.target.closest?.("a[href]");
+    const id = link && samePageAnchor(link.getAttribute("href"), training?.sourceUrl);
+    const match = resolveAnchor(anchorIndex, id);
+    if (!match) {
+      return;
+    }
+    event.preventDefault();
+    if (match.segmentIndex === activeIndex) {
+      scrollToAnchor(match.id);
+      return;
+    }
+    pendingAnchorRef.current = match.id;
+    handleSelectSegment(match.segmentIndex);
+  };
+
   const handleReset = () => {
     setTrainingState(defaultState);
     setUrl("");
@@ -409,6 +461,12 @@ function App() {
     if (previousIndex === null || previousIndex === activeIndex) {
       return;
     }
+    // A same-page link is moving to a section of this segment (the effect
+    // below). Scrolling to the segment top as well would run on after that
+    // jump whenever the section sits too near the page end to reach the top.
+    if (pendingAnchorRef.current) {
+      return;
+    }
 
     const node = segmentViewRef.current;
     if (node && node.getBoundingClientRect().top < 0) {
@@ -421,6 +479,38 @@ function App() {
       });
     }
   }, [training, activeIndex]);
+
+  // After a same-page link moved to another segment, go to its section,
+  // without animation since the content has just changed
+  useEffect(() => {
+    const id = pendingAnchorRef.current;
+    if (!id) {
+      return;
+    }
+    pendingAnchorRef.current = null;
+    scrollToAnchor(id, "instant");
+  }, [activeIndex, scrollToAnchor]);
+
+  // A page read without slicing opens at the section its address pointed to
+  // (training.initialAnchor, set by the source), once per capture
+  const initialAnchor = training?.initialAnchor || "";
+  const initialAnchorToken = initialAnchor
+    ? `${training.storageKey}|${training.pendingCapture?.capturedAt || training.capturedAt}|${initialAnchor}`
+    : "";
+  useEffect(() => {
+    if (!initialAnchorToken || openedAnchorRef.current === initialAnchorToken) {
+      return;
+    }
+    openedAnchorRef.current = initialAnchorToken;
+    const match = resolveAnchor(anchorIndex, initialAnchor);
+    if (!match || match.segmentIndex !== activeIndex) {
+      return;
+    }
+    // Again shortly after, since diagrams drawn after the first paint move
+    // the text below them
+    scrollToAnchor(match.id, "instant");
+    setTimeout(() => scrollToAnchor(match.id, "instant"), 600);
+  }, [initialAnchorToken, initialAnchor, anchorIndex, activeIndex, scrollToAnchor]);
 
   // Open the training the source asks for on mount (for the web source, a
   // shared ?source=&segment= link or an old ?share= link)
@@ -1093,7 +1183,7 @@ function App() {
               </span>
             )}
           </header>
-          <section className="segment-body" key={activeIndex}>
+          <section className="segment-body" key={activeIndex} onClick={handleContentClick}>
             {!unsliced && <h3>{activeSegment?.label}</h3>}
             {activeSegment && renderSegment(training.type, activeSegment, training)}
           </section>

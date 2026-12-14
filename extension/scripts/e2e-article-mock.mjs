@@ -127,6 +127,26 @@ try {
     await reader.screenshot({ path: join(process.env.SCREENSHOT_DIR, "article-reader.png") });
   }
 
+  // A link to a section of the same page moves to the segment that holds
+  // the section instead of opening the original page
+  const pagesBefore = context.pages().length;
+  await reader.locator('.segment-body a[href$="#clearing-caches"]').click();
+  await reader.waitForSelector('.segment-body [id="clearing-caches"]', { timeout: 5000 }).catch(() => {});
+  await reader.waitForTimeout(700);
+  result.anchorLink = {
+    segment: await reader.locator(".segment-counter").innerText(),
+    headingTop: await reader
+      .locator('.segment-body [id="clearing-caches"]')
+      .evaluate((node) => Math.round(node.getBoundingClientRect().top))
+      .catch(() => null),
+    stayedInReader: isReader(reader) && context.pages().length === pagesBefore,
+  };
+  if (result.anchorLink.headingTop === null) problems.push("a same-page link did not move to the segment with its section");
+  else if (result.anchorLink.headingTop < 0 || result.anchorLink.headingTop > 300) {
+    problems.push(`a same-page link left its section at ${result.anchorLink.headingTop}px from the top`);
+  }
+  if (!result.anchorLink.stayedInReader) problems.push("a same-page link left the reader");
+
   // The live page is untouched by the capture
   result.liveBannerKept = await source.locator(".cookie-banner").count();
   if (result.liveBannerKept !== 1) problems.push("the capture changed the live page");
@@ -171,6 +191,8 @@ try {
   // same handler with fullPage) stores the whole page as one segment under
   // its own key, beside the sliced training, and the reader shows it without
   // section navigation
+  // The tab's address points at a section, so the full page opens there
+  await source.goto(`${PAGE_URL}#clearing-caches`);
   const fullReader = await waitForReader(() =>
     worker.evaluate(async (pageUrl) => {
       const [tab] = await chrome.tabs.query({ url: pageUrl });
@@ -178,6 +200,21 @@ try {
     }, PAGE_URL),
   );
   await fullReader.waitForSelector(".segment-body", { timeout: 30000 });
+  await fullReader.waitForTimeout(1000);
+  const sectionTop = () =>
+    fullReader
+      .locator('.segment-body [id="clearing-caches"]')
+      .evaluate((node) => Math.round(node.getBoundingClientRect().top))
+      .catch(() => null);
+  result.fullPageAnchor = { openedAt: await sectionTop(), scrollY: await fullReader.evaluate(() => window.scrollY) };
+  await fullReader.evaluate(() => window.scrollTo(0, 0));
+  await fullReader.locator('.segment-body a[href$="#clearing-caches"]').click();
+  await fullReader.waitForTimeout(1000);
+  result.fullPageAnchor.afterLink = await sectionTop();
+  for (const [name, top] of Object.entries({ "opened at": result.fullPageAnchor.openedAt, "after its link": result.fullPageAnchor.afterLink })) {
+    if (top === null || top < 0 || top > 300) problems.push(`full page: the section is ${top}px from the top (${name})`);
+  }
+  if (!(result.fullPageAnchor.scrollY > 0)) problems.push("the full page did not open at the section in the address");
   const afterFull = await worker.evaluate(() => chrome.storage.local.get(null));
   const full = afterFull[`training:${PAGE_URL}#full`];
   const fullHtml = full?.payload.segments.map((segment) => segment.html || "").join("") || "";

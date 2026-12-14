@@ -39,6 +39,21 @@ for (const page of PAGES) {
   });
 }
 
+test("cleanBody keeps heading anchors under the names the page links to", () => {
+  const { body } = cleaned(byFixture("blob-readme.html"));
+  const heading = body.querySelector('[id="installation"]');
+  assert.equal(heading?.tagName, "H2");
+  assert.equal(heading.textContent.trim(), "Installation");
+  assert.equal(body.querySelectorAll('[id^="user-content-"]').length, 0);
+});
+
+test("cleanBody keeps anchors on older heading markup, where the permalink sits inside the heading", () => {
+  const { body } = cleaned(byFixture("wiki.html"));
+  const headings = Array.from(body.querySelectorAll("h1[id], h2[id], h3[id]"));
+  assert.ok(headings.length > 0, "no heading kept its anchor");
+  assert.equal(body.querySelectorAll("a.anchor").length, 0);
+});
+
 test("cleanBody leaves the source document alone", () => {
   const page = byFixture("blob-readme.html");
   const { original } = cleaned(page);
