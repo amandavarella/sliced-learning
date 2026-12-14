@@ -21,8 +21,18 @@ const paragraphText = (html, dom) => {
  * - `sanitize`: a function from createSanitizer() in sanitize.js.
  * - `fallbackText`: plain text to slice when the HTML yields no sections.
  *   Defaults to the text of the sanitised HTML's paragraphs.
+ * - `maxWordsPerSegment`: the slice size. Pass `Infinity` to keep the whole
+ *   page as one section (the extension's "Read without slicing").
  */
-export const sliceHtml = ({ html, title, sourceUrl, dom, sanitize, fallbackText }) => {
+export const sliceHtml = ({
+  html,
+  title,
+  sourceUrl,
+  dom,
+  sanitize,
+  fallbackText,
+  maxWordsPerSegment = MAX_WORDS_PER_SEGMENT,
+}) => {
   if (typeof dom?.parseHtml !== "function") {
     throw new TypeError("sliceHtml needs a dom adapter with parseHtml");
   }
@@ -31,13 +41,13 @@ export const sliceHtml = ({ html, title, sourceUrl, dom, sanitize, fallbackText 
   }
 
   const sanitizedHtml = sanitize(html || "");
-  const htmlSegments = chunkHtmlContent(sanitizedHtml, MAX_WORDS_PER_SEGMENT, dom);
+  const htmlSegments = chunkHtmlContent(sanitizedHtml, maxWordsPerSegment, dom);
 
   const baseSegments = htmlSegments.length
     ? htmlSegments
     : chunkByWordGoal(
         fallbackText || paragraphText(sanitizedHtml, dom),
-        MAX_WORDS_PER_SEGMENT,
+        maxWordsPerSegment,
       ).map((segment) => ({
         html: null,
         text: segment.text,

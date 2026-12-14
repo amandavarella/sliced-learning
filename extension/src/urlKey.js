@@ -24,3 +24,11 @@ export const normaliseUrl = (value) => {
 
   return url.toString();
 };
+
+// "Read without slicing" keeps the whole page as one piece. It is stored
+// beside the sliced training of the same page, not over it, under the page's
+// key plus this suffix. normaliseUrl drops the hash, so a sliced key can
+// never end with it.
+export const FULL_PAGE_SUFFIX = "#full";
+
+export const fullPageKey = (key) => `${key}${FULL_PAGE_SUFFIX}`;

@@ -167,6 +167,79 @@ try {
   if (!/<code[^>]*class="[^"]*language-bash/.test(html)) problems.push("the code block lost its language-bash class");
   if (result.dataImages < 1) problems.push(`${result.dataImages} data: images, expected 1+`);
 
+  // "Read without slicing" (the right-click menu and the shortcut call the
+  // same handler with fullPage) stores the whole page as one segment under
+  // its own key, beside the sliced training, and the reader shows it without
+  // section navigation
+  const fullReader = await waitForReader(() =>
+    worker.evaluate(async (pageUrl) => {
+      const [tab] = await chrome.tabs.query({ url: pageUrl });
+      await globalThis.__handleActionClick(tab, { fullPage: true });
+    }, PAGE_URL),
+  );
+  await fullReader.waitForSelector(".segment-body", { timeout: 30000 });
+  const afterFull = await worker.evaluate(() => chrome.storage.local.get(null));
+  const full = afterFull[`training:${PAGE_URL}#full`];
+  const fullHtml = full?.payload.segments.map((segment) => segment.html || "").join("") || "";
+  result.fullPage = {
+    stored: Boolean(full),
+    unsliced: full?.payload.unsliced,
+    segments: full?.payload.segments.length,
+    words: full?.payload.totalWords,
+    description: await fullReader.locator(".segment-meta").first().innerText(),
+    panelTitle: await fullReader.locator(".progress-header h2").innerText(),
+    navigation: await fullReader.locator(".segment-footer, .segment-counter, .segment-item, .progress-bar").count(),
+    tables: await fullReader.locator(".segment-body table").count(),
+    slicedKept: Boolean(afterFull[`training:${PAGE_URL}`]),
+    menu: await worker.evaluate(
+      () =>
+        new Promise((resolve) => {
+          // update() fails with lastError when the item does not exist
+          chrome.contextMenus.update("read-full-page", {}, () => resolve(!chrome.runtime.lastError));
+        }),
+    ),
+    commands: (await worker.evaluate(() => chrome.commands.getAll())).map((command) => command.name),
+  };
+  if (!full) problems.push("read without slicing stored no training under <url>#full");
+  if (full && (full.payload.unsliced !== true || full.payload.segments.length !== 1)) {
+    problems.push(`full page: unsliced ${full.payload.unsliced}, ${full.payload.segments.length} segments, expected true and 1`);
+  }
+  if (full && full.payload.totalWords !== payload.totalWords) {
+    problems.push(`full page has ${full.payload.totalWords} words, the sliced training ${payload.totalWords}`);
+  }
+  if (!fullHtml.includes("DNS caching is the practice") || !fullHtml.includes("plan record changes far enough ahead")) {
+    problems.push("the full page is missing its first or last paragraph");
+  }
+  if (!/^Web article · Full page · ~\d+ min read$/.test(result.fullPage.description)) {
+    problems.push(`full page description: ${result.fullPage.description}`);
+  }
+  if (result.fullPage.panelTitle !== "Full page") problems.push(`full page panel title: ${result.fullPage.panelTitle}`);
+  if (result.fullPage.navigation !== 0) problems.push("the full page reader still shows section navigation or progress");
+  if (result.fullPage.tables !== 1) problems.push(`full page reader shows ${result.fullPage.tables} tables, expected 1`);
+  if (!result.fullPage.slicedKept) problems.push("read without slicing replaced the sliced training");
+  if (!result.fullPage.menu) problems.push("the Read without slicing menu item was not created");
+  if (!result.fullPage.commands.includes("read-full-page")) problems.push("the read-full-page command is not registered");
+  if (process.env.SCREENSHOT_DIR) {
+    await fullReader.waitForTimeout(800);
+    await fullReader.screenshot({ path: join(process.env.SCREENSHOT_DIR, "article-full-page.png") });
+  }
+
+  // The library lists it apart from the sliced training
+  await fullReader.goto(fullReader.url().split("?")[0]);
+  await fullReader.waitForSelector(".library-item", { timeout: 15000 });
+  result.fullPage.libraryRows = await fullReader.locator(".library-item").count();
+  result.fullPage.libraryLine = await fullReader
+    .locator(".library-item", { hasText: "Full page, not sliced" })
+    .locator(".progress-stats")
+    .innerText()
+    .catch(() => "");
+  if (result.fullPage.libraryRows !== 2) problems.push(`library shows ${result.fullPage.libraryRows} rows, expected 2`);
+  if (!result.fullPage.libraryLine) problems.push("the library does not mark the full page row");
+  if (process.env.SCREENSHOT_DIR) {
+    await fullReader.screenshot({ path: join(process.env.SCREENSHOT_DIR, "article-library.png") });
+  }
+  await fullReader.close();
+
   await reader.close();
   await source.close();
 

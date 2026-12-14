@@ -6,6 +6,20 @@ Capturable pages: any `http` or `https` URL. `github.com` and Confluence Cloud s
 
 Status: all seven phases of [the plan](../docs/chrome-extension-plan.md) are built, plus the any-page change of 2026-11-30. A GitHub or Atlassian page the site extractor does not recognise (a Confluence space overview, a Jira page on `atlassian.net`) uses the generic capture (the first of `article.markdown-body`, `main`, `body`), as before; the article extractor is not tried on those hosts.
 
+## Read without slicing
+
+To read a page in the same reader as one piece, with no sections:
+
+- right-click the Sliced Learning toolbar button and choose **Read without slicing**
+- or right-click anywhere on the page and choose **Read without slicing**
+- or press `Alt+Shift+R` (`Option+Shift+R` on a Mac). Chrome leaves the shortcut unset when another extension already uses it; set or change it at `chrome://extensions/shortcuts`.
+
+Chrome has no API for an extension icon inside the address bar, which is why the entry points are the menus and the shortcut. All three grant `activeTab` for the tab, as the toolbar click does, so no host permission is added.
+
+The capture is the same as for slicing (extractor, cleaning, inlined images). The reader shows the title, "Full page" and the reading time, then the whole page, with the display settings and draggable margins of a sliced training and without the section list, progress bar and Previous / Next buttons. Lists and tables are not split.
+
+The full page is stored as `training:<key>#full`, beside the sliced training of the same page, so reading a page whole never replaces a training or its progress. The Library lists it as "Full page, not sliced" and counts it apart from the trainings. Choosing **Read without slicing** again on a page with a saved copy shows the banner with **Continue** and **Refresh**.
+
 ## Supported GitHub pages
 
 | Page | Example | Page kind (`payload.sourceKind`) | What is captured |
@@ -145,7 +159,7 @@ The build writes `extension/dist/`:
 3. Click **Load unpacked** and pick `extension/dist`.
 4. After a rebuild, press the reload icon on the extension card.
 
-The manifest asks for `activeTab`, `scripting`, `storage` and `unlimitedStorage`, plus one host permission, `https://*.githubusercontent.com/*`, so the service worker can fetch GitHub images the page cannot read (see Images above). It has no host permission for github.com, Confluence or any other site: the page is only read when you click the button, through `activeTab`.
+The manifest asks for `activeTab`, `contextMenus` (the **Read without slicing** menu items), `scripting`, `storage` and `unlimitedStorage`, plus one host permission, `https://*.githubusercontent.com/*`, so the service worker can fetch GitHub images the page cannot read (see Images above). It has no host permission for github.com, Confluence or any other site: the page is only read when you click the button, through `activeTab`.
 
 ## Tests
 
@@ -186,7 +200,7 @@ Set `HEADED=1` to watch it and `SMOKE_URL` to capture another page.
 
 `scripts/e2e-confluence-mock.mjs` (`npm run e2e:confluence`, same environment variables) needs no network. It starts a local mock Confluence (rendered page, v2 page endpoint, v1 content search, attachment downloads, all but the page behind a mock session cookie) and routes `https://mock.atlassian.net/*` to it with Playwright. It captures three pages, one per route (`api-v2`, `api-v1`, `dom`), and checks kind, route, title, segment count, inlined images, the storage key and that no macro markup is left.
 
-`scripts/e2e-article-mock.mjs` (`npm run e2e:article`, same environment variables) needs no network. Playwright answers `https://example-article.test/learning/dns/dns-caching/` with `fixtures/article/learning-page.html`, its images with a 1x1 PNG, and aborts every other request; like the GitHub e2e it loads a temporary copy of `dist/` with host access to the fake site. It checks the stored training (kind `article`, title, at least two segments, no banner, navigation, sidebar or footer text, the table, the code block's `language-bash` class, the image inlined, the storage key), the reader's "Web article" line, that the live page was not changed, that a `chrome://` URL and a tab the capture script cannot be injected into both open the unsupported message, and that a capture which fails part way (the test makes storage refuse the write) opens the reader with the reason. It never loads a real site: bot-protected sites such as Cloudflare's block automated browsers, which is the reason the extension reads pages from your own tab. `SCREENSHOT_DIR=<dir>` keeps `article-reader.png`.
+`scripts/e2e-article-mock.mjs` (`npm run e2e:article`, same environment variables) needs no network. Playwright answers `https://example-article.test/learning/dns/dns-caching/` with `fixtures/article/learning-page.html`, its images with a 1x1 PNG, and aborts every other request; like the GitHub e2e it loads a temporary copy of `dist/` with host access to the fake site. It also runs Read without slicing on the same page and checks the one-segment training under `<key>#full`, the reader without section navigation, the Library row, the menu item and the command. It checks the stored training (kind `article`, title, at least two segments, no banner, navigation, sidebar or footer text, the table, the code block's `language-bash` class, the image inlined, the storage key), the reader's "Web article" line, that the live page was not changed, that a `chrome://` URL and a tab the capture script cannot be injected into both open the unsupported message, and that a capture which fails part way (the test makes storage refuse the write) opens the reader with the reason. It never loads a real site: bot-protected sites such as Cloudflare's block automated browsers, which is the reason the extension reads pages from your own tab. `SCREENSHOT_DIR=<dir>` keeps `article-reader.png`.
 
 `scripts/e2e-mermaid.mjs` (`npm run e2e:mermaid`, same environment variables) needs no network. Playwright answers the mermaid README URL with `fixtures/github/blob-mermaid.html` and aborts every other request. The script opens each segment with a Mermaid block and checks that the reader drew at least one `figure.mermaid-diagram svg`, left no `code.language-mermaid`, kept a source disclosure per figure, redrew the figures for the dark scheme, fits them in the normal and wide layouts, and logged no CSP or eval error. `SCREENSHOT_DIR=<dir>` keeps `mermaid-reader.png` and `mermaid-reader-dark.png`.
 
@@ -196,10 +210,12 @@ All data lives in `chrome.storage.local`. `<key>` is the page URL normalised by 
 
 | Key | Value | Written by | Removed |
 |---|---|---|---|
-| `capture:<key>` | `{ title, html, sourceUrl, capturedAt, kind, stats, extraction }` | service worker, on each click | by the reader once it slices the capture, on Continue, or with the training on Delete |
+| `capture:<key>` | `{ title, html, sourceUrl, capturedAt, kind, stats, extraction, fullPage }` | service worker, on each click | by the reader once it slices the capture, on Continue, or with the training on Delete |
 | `training:<key>` | `{ payload, progress, capturedAt, progressUpdatedAt, stats, extraction }` | reader, after slicing; progress on every move | Delete in the Library |
 
 `payload` has the shape the server returns from `POST /api/process` (`type`, `title`, `sourceUrl`, `segmentMinutes`, `totalSegments`, `totalWords`, `segments[]`), plus `sourceKind`, the extractor's page kind (`confluence` for Confluence pages, `article` for other sites read with Readability). `extraction` is `{ via, format, apiErrors }` for Confluence (`format` is `export_view` or `view`, `apiErrors` lists why the API routes failed on a `dom` capture) and `null` elsewhere. `type` is always `"article"`. `progress` is `{ completed: boolean[], activeIndex }`. `progressUpdatedAt` is the ISO time of the last progress save (the capture time until then) and orders the Library.
+
+A page read without slicing uses `<key>#full` for both entries. Its `payload.unsliced` is `true` and `segments` holds one segment with the whole page (`sliceHtml` with `maxWordsPerSegment: Infinity`).
 
 When `training:<key>` and a newer `capture:<key>` both exist, the reader asks whether to continue or re-slice (see above).
 
@@ -208,7 +224,7 @@ When `training:<key>` and a newer `capture:<key>` both exist, the reader asks wh
 | File | Role |
 |---|---|
 | `src/manifest.json` | Manifest V3 |
-| `src/background.js` | Toolbar click: capturable check, capture (unsupported reader when injection is refused, a reader message with the reason when the capture fails), store, open or focus the reader; image fetches the page cannot make |
+| `src/background.js` | Toolbar click, and the Read without slicing menu items and shortcut: capturable check, capture (unsupported reader when injection is refused, a reader message with the reason when the capture fails), store, open or focus the reader; image fetches the page cannot make |
 | `src/capture.js` | Injected capture: extract, clean, inline images |
 | `src/extractors/index.js` | Picks the extractor by host: GitHub, Confluence, else article; generic as the fallback |
 | `src/extractors/github.js` | GitHub page kinds, body selectors and titles |

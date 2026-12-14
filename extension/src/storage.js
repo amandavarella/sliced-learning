@@ -1,6 +1,6 @@
 // chrome.storage.local layout:
 //
-//   capture:<key>   { title, html, sourceUrl, capturedAt, kind, stats, extraction }
+//   capture:<key>   { title, html, sourceUrl, capturedAt, kind, stats, extraction, fullPage }
 //                   Written by the service worker on a toolbar click. The
 //                   reader slices it into a training, or, when a training
 //                   already exists, asks first and deletes it on "Continue".
@@ -12,7 +12,9 @@
 //                   counts from the capture. progressUpdatedAt is set on
 //                   every progress save and orders the library.
 //
-// <key> is the normalised page URL from urlKey.js.
+// <key> is the normalised page URL from urlKey.js. A page read without
+// slicing uses <key>#full, with payload.unsliced set and one segment holding
+// the whole page, so it sits beside the sliced training of the same page.
 export const CAPTURE_PREFIX = "capture:";
 export const TRAINING_PREFIX = "training:";
 
