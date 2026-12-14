@@ -87,9 +87,14 @@ const Library = ({ error = "", loading = false }) => {
     );
   }
 
+  // Pages read without slicing have no sections to finish, so they are
+  // counted apart from the trainings
+  const fullPageCount = items?.filter((item) => item.unsliced).length ?? 0;
+  const slicedCount = (items?.length ?? 0) - fullPageCount;
   const finishedCount =
-    items?.filter((item) => item.totalSegments > 0 && item.completedCount === item.totalSegments)
-      .length ?? 0;
+    items?.filter(
+      (item) => !item.unsliced && item.totalSegments > 0 && item.completedCount === item.totalSegments,
+    ).length ?? 0;
 
   return (
     <>
@@ -125,7 +130,8 @@ const Library = ({ error = "", loading = false }) => {
                 <span className="library-stat-label">Trainings</span>
                 <strong className="library-stat-value">{items.length}</strong>
                 <p>
-                  {finishedCount} finished, {items.length - finishedCount} in progress
+                  {finishedCount} finished, {slicedCount - finishedCount} in progress
+                  {fullPageCount > 0 && `, ${fullPageCount} not sliced`}
                 </p>
               </div>
               {usage && (
@@ -166,8 +172,18 @@ const Library = ({ error = "", loading = false }) => {
                       </span>
                       <strong className="library-title">{item.title}</strong>
                       <span className="progress-stats">
-                        <CheckIcon />
-                        {item.completedCount} of {item.totalSegments} done
+                        {item.unsliced ? (
+                          <>
+                            <ArticleIcon />
+                            Full page, not sliced
+                            {item.readMinutes ? ` · ~${item.readMinutes} min read` : ""}
+                          </>
+                        ) : (
+                          <>
+                            <CheckIcon />
+                            {item.completedCount} of {item.totalSegments} done
+                          </>
+                        )}
                         {captured && (
                           <>
                             <span className="dot-separator" aria-hidden="true">·</span>
@@ -175,6 +191,7 @@ const Library = ({ error = "", loading = false }) => {
                           </>
                         )}
                       </span>
+                      {!item.unsliced && (
                       <span
                         className="progress-bar"
                         role="progressbar"
@@ -185,6 +202,7 @@ const Library = ({ error = "", loading = false }) => {
                       >
                         <span className="progress-value" style={{ width: `${percent}%` }} />
                       </span>
+                      )}
                     </a>
                     <div className="library-actions">
                       {confirming ? (

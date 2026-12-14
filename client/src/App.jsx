@@ -364,7 +364,8 @@ function App() {
 
   // Keyboard navigation: arrow keys move between segments
   useEffect(() => {
-    if (!training) {
+    // A page read without slicing has nothing to move between
+    if (!training || training.unsliced) {
       return undefined;
     }
 
@@ -848,6 +849,10 @@ function App() {
   const trainingNotes = trainingSource.getTrainingNotes?.(training) ?? [];
   const isWide = Boolean(trainingSource.getLayout?.(training)?.wide);
   const pendingCapture = training.pendingCapture;
+  // Read without slicing (extension): the whole page as one piece, so the
+  // section list, progress and navigation are left out
+  const unsliced = Boolean(training.unsliced);
+  const readMinutes = unsliced ? Number(training.segments[0]?.estimatedMinutes) || null : null;
   const savedAt = formatShortDateTime(training.capturedAt);
 
   return (
@@ -883,7 +888,7 @@ function App() {
         {errorMessage}
         <div className="progress-panel">
           <div className="progress-header">
-            <h2>Your progress</h2>
+            <h2>{unsliced ? "Full page" : "Your progress"}</h2>
             <div className="progress-actions">
               {originalUrl && (
                 <a
@@ -908,7 +913,7 @@ function App() {
                   <CopyIcon />
                 </button>
               )}
-              <span className="progress-percent">{progress}%</span>
+              {!unsliced && <span className="progress-percent">{progress}%</span>}
             </div>
           </div>
           {copyStatus && shareLink && (
@@ -916,6 +921,20 @@ function App() {
               {copyStatus}
             </p>
           )}
+          {unsliced && (
+            <p className="progress-stats">
+              <ArticleIcon />
+              Not sliced
+              {readMinutes && (
+                <>
+                  <span className="dot-separator" aria-hidden="true">·</span>
+                  <ClockIcon />~{readMinutes} min read
+                </>
+              )}
+            </p>
+          )}
+          {!unsliced && (
+          <>
           <div
             className="progress-bar"
             role="progressbar"
@@ -980,6 +999,8 @@ function App() {
               );
             })}
           </ul>
+          </>
+          )}
           {capabilities.urlInput && (
             <button className="reset-button" type="button" onClick={handleReset}>
               Start over
@@ -998,8 +1019,9 @@ function App() {
         {pendingCapture && (
           <section className="completion-banner capture-banner" role="status">
             <p className="capture-banner-text">
-              Saved training from {savedAt || "an earlier capture"}. Continue, or
-              Re-slice from the page you just captured.
+              {unsliced
+                ? `Saved copy from ${savedAt || "an earlier capture"}. Continue, or Refresh from the page you just captured.`
+                : `Saved training from ${savedAt || "an earlier capture"}. Continue, or Re-slice from the page you just captured.`}
             </p>
             <div className="completion-actions">
               <button
@@ -1016,12 +1038,12 @@ function App() {
                 onClick={handleReslice}
                 disabled={captureChoiceBusy}
               >
-                Re-slice
+                {unsliced ? "Refresh" : "Re-slice"}
               </button>
             </div>
           </section>
         )}
-        {allDone && (
+        {allDone && !unsliced && (
           <section className="completion-banner" role="status">
             <span className="completion-icon">
               <TrophyIcon />
@@ -1065,14 +1087,17 @@ function App() {
                 </p>
               ))}
             </div>
-            <span className="segment-counter">
-              Segment {activeIndex + 1} / {totalSegments}
-            </span>
+            {!unsliced && (
+              <span className="segment-counter">
+                Segment {activeIndex + 1} / {totalSegments}
+              </span>
+            )}
           </header>
           <section className="segment-body" key={activeIndex}>
-            <h3>{activeSegment?.label}</h3>
+            {!unsliced && <h3>{activeSegment?.label}</h3>}
             {activeSegment && renderSegment(training.type, activeSegment, training)}
           </section>
+          {!unsliced && (
           <footer className="segment-footer">
             <button
               type="button"
@@ -1101,6 +1126,7 @@ function App() {
               {isLastSegment ? <CheckIcon /> : <ArrowRightIcon />}
             </button>
           </footer>
+          )}
         </div>
       </main>
     </div>

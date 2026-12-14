@@ -3,7 +3,7 @@
 // not happen here because a service worker has no DOMParser; the reader page
 // slices the capture when it opens.
 import { isCapturableUrl } from "./sites.js";
-import { normaliseUrl } from "./urlKey.js";
+import { fullPageKey, normaliseUrl } from "./urlKey.js";
 import { writeCapture } from "./storage.js";
 import { FETCH_IMAGE_MESSAGE, fetchImageInWorker } from "./imageFetch.js";
 
@@ -60,18 +60,21 @@ const capture = async (tabId) => {
 // the reader URL.
 const failureReason = (error) => String(error?.message || error || "Unknown error").slice(0, 300);
 
-export const handleActionClick = async (tab) => {
+// `fullPage` is the "Read without slicing" route: the same capture, stored
+// under its own key and shown by the reader as one piece.
+export const handleActionClick = async (tab, { fullPage = false } = {}) => {
   const unsupported = () => openOrFocusReader(readerUrl({ unsupported: "1" }));
   if (!tab?.id || !isCapturableUrl(tab.url)) {
     return unsupported();
   }
 
   try {
-    const key = normaliseUrl(tab.url);
+    const pageKey = normaliseUrl(tab.url);
+    const key = fullPage ? fullPageKey(pageKey) : pageKey;
     const result = await capture(tab.id);
     // Stored even when a training already exists: the reader then asks whether
     // to continue the saved training or re-slice from this capture
-    await writeCapture(key, { ...result, sourceUrl: result.sourceUrl || tab.url });
+    await writeCapture(key, { ...result, sourceUrl: result.sourceUrl || tab.url, fullPage });
     return await openOrFocusReader(readerUrl({ key }));
   } catch (error) {
     if (error instanceof CannotScriptPageError) {
@@ -90,6 +93,42 @@ chrome.action.onClicked.addListener((tab) => {
   handleActionClick(tab).catch((error) => {
     console.error("Sliced Learning could not open the reader", error);
   });
+});
+
+// "Read without slicing". Chrome gives extensions no place inside the address
+// bar, so the entry points are the toolbar button's right-click menu, the
+// page's right-click menu and a keyboard shortcut. Each of them grants
+// activeTab for the tab, as the toolbar click does.
+const READ_FULL_PAGE = "read-full-page";
+
+const readFullPage = (tab) => {
+  handleActionClick(tab, { fullPage: true }).catch((error) => {
+    console.error("Sliced Learning could not open the reader", error);
+  });
+};
+
+// Menu items persist across service worker restarts, so they are created on
+// install and update only
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({
+      id: READ_FULL_PAGE,
+      title: "Read without slicing",
+      contexts: ["action", "page"],
+    });
+  });
+});
+
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId === READ_FULL_PAGE) {
+    readFullPage(tab);
+  }
+});
+
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (command === READ_FULL_PAGE) {
+    readFullPage(tab);
+  }
 });
 
 // Image fetches the capture script could not make from the page (see

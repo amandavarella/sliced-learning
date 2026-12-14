@@ -25,7 +25,7 @@ export const captureFailedMessage = (reason) => {
   return `Sliced Learning could not capture this page.${detail ? ` Reason: ${detail}.` : ""} Reload the page and click the toolbar button again.`;
 };
 const MISSING_MESSAGE =
-  "Nothing has been captured for this page yet. Open the page and click the Sliced Learning toolbar button.";
+  "Nothing has been captured for this page yet. Open the page and click the Sliced Learning toolbar button, or right-click it and choose Read without slicing.";
 
 const READER_PATH = "reader.html";
 
@@ -45,15 +45,29 @@ const toReaderTraining = (key, stored, capture = null) => ({
   pendingCapture: capture ? { capturedAt: capture.capturedAt || null } : null,
 });
 
+// A capture made with "Read without slicing" (capture.fullPage) becomes one
+// segment holding the whole page, marked payload.unsliced so the reader
+// leaves out the section navigation and progress.
 const sliceCapture = (capture) => {
+  const unsliced = Boolean(capture.fullPage);
   const payload = sliceHtml({
     html: capture.html,
     title: capture.title,
     sourceUrl: capture.sourceUrl,
     dom: createBrowserDom(DOMParser),
     sanitize: createSanitizer(DOMPurify),
+    ...(unsliced ? { maxWordsPerSegment: Infinity } : {}),
   });
-  return { ...payload, type: "article", sourceKind: capture.kind || "generic" };
+  const base = { ...payload, type: "article", sourceKind: capture.kind || "generic" };
+  if (!unsliced) {
+    return base;
+  }
+  return {
+    ...base,
+    unsliced: true,
+    segmentMinutes: base.segments[0]?.estimatedMinutes ?? base.segmentMinutes,
+    segments: base.segments.map((segment) => ({ ...segment, label: "Full page" })),
+  };
 };
 
 const storeSlicedCapture = async (key, capture) => {
@@ -124,6 +138,8 @@ const toSummary = ([key, stored]) => {
     updatedAt: stored.progressUpdatedAt || stored.capturedAt || null,
     completedCount: completed.filter(Boolean).length,
     totalSegments,
+    unsliced: Boolean(payload.unsliced),
+    readMinutes: payload.unsliced ? payload.segments?.[0]?.estimatedMinutes ?? null : null,
     href: readerHref(key),
   };
 };
@@ -216,6 +232,14 @@ export const extensionTrainingSource = {
   },
 
   describeTraining(training) {
+    if (training.unsliced) {
+      const minutes = training.segments?.[0]?.estimatedMinutes;
+      const parts = [kindLabel(training.sourceKind, training.sourceUrl), "Full page"];
+      if (minutes) {
+        parts.push(`~${minutes} min read`);
+      }
+      return parts.join(" · ");
+    }
     const count = training.segments?.length || 0;
     const parts = [kindLabel(training.sourceKind, training.sourceUrl), `${count} ${count === 1 ? "section" : "sections"}`];
     if (training.segmentMinutes) {
