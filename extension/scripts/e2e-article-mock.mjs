@@ -208,10 +208,34 @@ try {
       .catch(() => null);
   result.fullPageAnchor = { openedAt: await sectionTop(), scrollY: await fullReader.evaluate(() => window.scrollY) };
   await fullReader.evaluate(() => window.scrollTo(0, 0));
-  await fullReader.locator('.segment-body a[href$="#clearing-caches"]').click();
+  await fullReader.locator('.segment-body a[href$="#clearing-caches"]:not(.heading-anchor)').click();
   await fullReader.waitForTimeout(1000);
   result.fullPageAnchor.afterLink = await sectionTop();
-  for (const [name, top] of Object.entries({ "opened at": result.fullPageAnchor.openedAt, "after its link": result.fullPageAnchor.afterLink })) {
+
+  // Each heading with an anchor carries a link icon that points at the
+  // section on the original page and brings the heading to the top
+  const headingIcon = fullReader.locator('.segment-body [id="clearing-caches"] > a.heading-anchor');
+  result.headingIcon = {
+    count: await headingIcon.count(),
+    href: await headingIcon.getAttribute("href").catch(() => null),
+  };
+  await fullReader.evaluate(() => window.scrollTo(0, 0));
+  await fullReader.locator('.segment-body [id="clearing-caches"]').hover();
+  await fullReader.waitForTimeout(400);
+  result.headingIcon.opacityOnHover = await headingIcon.evaluate((node) => getComputedStyle(node).opacity).catch(() => null);
+  if (process.env.SCREENSHOT_DIR) {
+    await fullReader.screenshot({ path: join(process.env.SCREENSHOT_DIR, "article-heading-icon.png") });
+  }
+  await headingIcon.click().catch(() => {});
+  await fullReader.waitForTimeout(1000);
+  result.headingIcon.afterClick = await sectionTop();
+  result.headingIcon.stayedInReader = isReader(fullReader);
+  if (result.headingIcon.count !== 1) problems.push(`a heading with an anchor has ${result.headingIcon.count} link icons`);
+  if (result.headingIcon.href !== `${PAGE_URL}#clearing-caches`) problems.push(`the heading icon links to ${result.headingIcon.href}`);
+  if (result.headingIcon.opacityOnHover !== "1") problems.push(`the heading icon has opacity ${result.headingIcon.opacityOnHover} on hover`);
+  if (!result.headingIcon.stayedInReader) problems.push("the heading icon left the reader");
+
+  for (const [name, top] of Object.entries({ "opened at": result.fullPageAnchor.openedAt, "after its link": result.fullPageAnchor.afterLink, "after its heading icon": result.headingIcon.afterClick })) {
     if (top === null || top < 0 || top > 300) problems.push(`full page: the section is ${top}px from the top (${name})`);
   }
   if (!(result.fullPageAnchor.scrollY > 0)) problems.push("the full page did not open at the section in the address");

@@ -25,6 +25,7 @@ import Library from "./components/Library.jsx";
 import MarginHandles from "./components/MarginHandles.jsx";
 import ReaderSettings from "./components/ReaderSettings.jsx";
 import { useCodeCopyButtons } from "./hooks/useCodeCopyButtons.js";
+import { useHeadingAnchors } from "./hooks/useHeadingAnchors.js";
 import { useMermaidDiagrams } from "./hooks/useMermaidDiagrams.js";
 import { useReaderSettings } from "./hooks/useReaderSettings.js";
 import { useReadingMargins } from "./hooks/useReadingMargins.js";
@@ -447,6 +448,8 @@ function App() {
   useMermaidDiagrams(segmentViewRef, activeSegment);
   // and give every other code block a copy button
   useCodeCopyButtons(segmentViewRef, activeSegment);
+  // and every heading that kept its anchor a link icon
+  useHeadingAnchors(segmentViewRef, activeSegment, training?.sourceUrl);
 
   // Bring the new segment into view when the learner moves between segments
   useEffect(() => {
