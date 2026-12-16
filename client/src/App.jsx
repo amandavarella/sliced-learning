@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   renderSegment,
   getTrainingDescription,
@@ -13,6 +13,7 @@ import {
   ClockIcon,
   CopyIcon,
   ExternalLinkIcon,
+  RefreshIcon,
   FolderIcon,
   LinkIcon,
   LogoMark,
@@ -26,9 +27,11 @@ import MarginHandles from "./components/MarginHandles.jsx";
 import ReaderSettings from "./components/ReaderSettings.jsx";
 import { useCodeCopyButtons } from "./hooks/useCodeCopyButtons.js";
 import { useHeadingAnchors } from "./hooks/useHeadingAnchors.js";
+import { useLiveUpdates } from "./hooks/useLiveUpdates.js";
 import { useMermaidDiagrams } from "./hooks/useMermaidDiagrams.js";
 import { useReaderSettings } from "./hooks/useReaderSettings.js";
 import { useReadingMargins } from "./hooks/useReadingMargins.js";
+import { useUpdatedMarks } from "./hooks/useUpdatedMarks.js";
 import { useTrainingSource } from "./trainingSource/index.js";
 import { formatShortDateTime } from "./utils/formatDate.js";
 import {
@@ -37,9 +40,19 @@ import {
   resolveAnchor,
   samePageAnchor,
 } from "./utils/anchors.js";
+import {
+  changedBlocks,
+  findBlock,
+  listBlocks,
+  locatePosition,
+  mapCompleted,
+  readPosition,
+} from "./utils/readingPosition.js";
 import "./App.css";
 
 const DEFAULT_TITLE = "Sliced Learning";
+// How long the "Updated to the latest version" notice stays up
+const UPDATE_NOTICE_MS = 20000;
 
 const EXAMPLES = [
   {
@@ -116,6 +129,12 @@ const clampActiveIndex = (activeIndex = 0, segmentsLength = 0) => {
   return Math.min(Math.max(activeIndex, 0), Math.max(segmentsLength - 1, 0));
 };
 
+const parseSegmentHtml = (html) =>
+  new DOMParser().parseFromString(`<body>${html}</body>`, "text/html").body;
+
+const formatTime = (date) =>
+  date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
 const arraysEqual = (left = [], right = []) => {
   if (left.length !== right.length) {
     return false;
@@ -153,6 +172,11 @@ function App() {
   const previousIndexRef = useRef(null);
   const pendingAnchorRef = useRef(null);
   const openedAnchorRef = useRef(null);
+  // Live updates: where to put the reader back after the content changed,
+  // which blocks changed, and whether "Show" is waiting for its segment
+  const restorePositionRef = useRef(null);
+  const showChangeRef = useRef(false);
+  const [updateNotice, setUpdateNotice] = useState(null);
 
   const activeSegment = useMemo(() => {
     if (!training) {
@@ -467,7 +491,9 @@ function App() {
     // A same-page link is moving to a section of this segment (the effect
     // below). Scrolling to the segment top as well would run on after that
     // jump whenever the section sits too near the page end to reach the top.
-    if (pendingAnchorRef.current) {
+    // The same goes for a live update putting the reader back in place, and
+    // for "Show" going to the first change
+    if (pendingAnchorRef.current || restorePositionRef.current || showChangeRef.current) {
       return;
     }
 
@@ -514,6 +540,136 @@ function App() {
     scrollToAnchor(match.id, "instant");
     setTimeout(() => scrollToAnchor(match.id, "instant"), 600);
   }, [initialAnchorToken, initialAnchor, anchorIndex, activeIndex, scrollToAnchor]);
+
+  // Live updates (sources with `liveUpdates`): the original page changed and
+  // its new version replaces the training. The reader stays on the block
+  // they were reading, at the same height on screen, and finished segments
+  // stay finished.
+  const latestStateRef = useRef({ training, activeIndex, completed });
+  useEffect(() => {
+    latestStateRef.current = { training, activeIndex, completed };
+  });
+
+  const applyLiveUpdate = useCallback(
+    async (update) => {
+      const current = latestStateRef.current;
+      if (!current.training || !trainingSource.liveUpdates) {
+        return;
+      }
+      const oldBlocks = listBlocks(current.training.segments, parseSegmentHtml);
+      const newBlocks = listBlocks(update.payload.segments, parseSegmentHtml);
+      const position = readPosition(
+        segmentViewRef.current?.querySelector(".article-segment-content"),
+        current.activeIndex,
+      );
+      const located = locatePosition(oldBlocks, newBlocks, position);
+      const segmentCount = update.payload.segments.length;
+      const changes = changedBlocks(oldBlocks, newBlocks);
+      try {
+        const next = await trainingSource.liveUpdates.apply(current.training, update, {
+          completed: mapCompleted(oldBlocks, current.completed, newBlocks, segmentCount),
+          activeIndex: located
+            ? located.segmentIndex
+            : clampActiveIndex(current.activeIndex, segmentCount),
+        });
+        restorePositionRef.current = located ? { located, offset: position.offset } : null;
+        setUpdateNotice({
+          key: next.storageKey,
+          at: new Date(),
+          count: changes.count,
+          removed: changes.removed,
+          texts: changes.texts,
+          firstSegmentIndex: changes.firstSegmentIndex,
+          dismissed: false,
+        });
+        hydrateTraining(next);
+      } catch (updateError) {
+        console.error("Unable to update the training", updateError);
+      }
+    },
+    [trainingSource, hydrateTraining],
+  );
+
+  const liveUpdates = useLiveUpdates({
+    source: trainingSource,
+    training,
+    onUpdate: applyLiveUpdate,
+  });
+
+  // Put the block the reader was on back at the same height. Again shortly
+  // after, since diagrams and code buttons drawn after the first paint move
+  // the text, unless the reader has scrolled in the meantime.
+  useLayoutEffect(() => {
+    const restore = restorePositionRef.current;
+    if (!restore) {
+      return undefined;
+    }
+    let lastScroll = null;
+    const place = () => {
+      const node = findBlock(
+        segmentViewRef.current?.querySelector(".article-segment-content"),
+        restore.located,
+      );
+      if (!node || (lastScroll !== null && Math.abs(window.scrollY - lastScroll) > 2)) {
+        return;
+      }
+      const previousMargin = node.style.scrollMarginTop;
+      node.style.scrollMarginTop = `${restore.offset}px`;
+      node.scrollIntoView({ behavior: "instant", block: "start" });
+      node.style.scrollMarginTop = previousMargin;
+      lastScroll = window.scrollY;
+    };
+    place();
+    const timers = [150, 600].map((delay) => setTimeout(place, delay));
+    const done = setTimeout(() => {
+      restorePositionRef.current = null;
+    }, 650);
+    return () => {
+      timers.forEach(clearTimeout);
+      clearTimeout(done);
+    };
+  }, [training]);
+
+  // The notice hides by itself; the marks in the text stay
+  const noticeAt = updateNotice && !updateNotice.dismissed ? updateNotice.at : null;
+  useEffect(() => {
+    if (!noticeAt) {
+      return undefined;
+    }
+    const timer = setTimeout(
+      () => setUpdateNotice((previous) => (previous ? { ...previous, dismissed: true } : previous)),
+      UPDATE_NOTICE_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [noticeAt]);
+
+  // Mark what the update changed in the shown segment
+  const updatedTexts =
+    updateNotice && updateNotice.key === training?.storageKey ? updateNotice.texts : null;
+  const handleMarked = useCallback((firstMarked) => {
+    if (!showChangeRef.current) {
+      return;
+    }
+    showChangeRef.current = false;
+    firstMarked?.scrollIntoView({ behavior: "instant", block: "center" });
+  }, []);
+  useUpdatedMarks(segmentViewRef, activeSegment, updatedTexts, handleMarked);
+
+  // "Show": go to the first block the update changed
+  const handleShowChange = () => {
+    if (!updateNotice || updateNotice.firstSegmentIndex === null) {
+      return;
+    }
+    if (updateNotice.firstSegmentIndex === activeIndex) {
+      const prefersReducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      segmentViewRef.current
+        ?.querySelector(".is-updated")
+        ?.scrollIntoView({ behavior: prefersReducedMotion ? "auto" : "smooth", block: "center" });
+      return;
+    }
+    showChangeRef.current = true;
+    handleSelectSegment(updateNotice.firstSegmentIndex);
+  };
 
   // Open the training the source asks for on mount (for the web source, a
   // shared ?source=&segment= link or an old ?share= link)
@@ -1094,6 +1250,65 @@ function App() {
           </ul>
           </>
           )}
+          {liveUpdates.available && liveUpdates.access !== "unknown" && (
+            <div className="live-updates">
+              {liveUpdates.access === "needed" ? (
+                <>
+                  <button type="button" className="live-updates-enable" onClick={liveUpdates.enable}>
+                    <RefreshIcon />
+                    Keep up to date
+                  </button>
+                  <p className="live-updates-help">
+                    Lets the reader check {liveUpdates.siteName} for changes to this page
+                    and bring them in, keeping your place. Chrome asks once for the site.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p
+                    className={`live-updates-status is-${liveUpdates.pending ? "pending" : liveUpdates.phase}`}
+                    role="status"
+                    title={liveUpdates.error || undefined}
+                  >
+                    <span className="live-updates-dot" aria-hidden="true" />
+                    {liveUpdates.pending
+                      ? liveUpdates.pending.shrunk
+                        ? "The page is much shorter now"
+                        : "The page has changed"
+                      : liveUpdates.phase === "checking"
+                      ? "Checking for changes"
+                      : liveUpdates.phase === "failed"
+                      ? `Could not check at ${formatTime(liveUpdates.checkedAt)}`
+                      : liveUpdates.checkedAt
+                      ? `Up to date at ${formatTime(liveUpdates.checkedAt)}`
+                      : liveUpdates.background
+                      ? "Watching for changes"
+                      : "Not checked yet"}
+                  </p>
+                  {liveUpdates.pending ? (
+                    <button
+                      type="button"
+                      className="live-updates-action"
+                      onClick={liveUpdates.applyPending}
+                    >
+                      Update
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="copy-link-button live-updates-check"
+                      onClick={liveUpdates.checkNow}
+                      disabled={liveUpdates.phase === "checking"}
+                      aria-label="Check for changes now"
+                      title="Check for changes now"
+                    >
+                      <RefreshIcon />
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          )}
           {capabilities.urlInput && (
             <button className="reset-button" type="button" onClick={handleReset}>
               Start over
@@ -1221,6 +1436,32 @@ function App() {
           </footer>
           )}
         </div>
+        {updateNotice && !updateNotice.dismissed && updateNotice.key === training.storageKey && (
+          <section className="completion-banner capture-banner update-banner" role="status">
+            <p className="capture-banner-text">
+              <strong>Updated to the latest version</strong> at {formatTime(updateNotice.at)}.{" "}
+              {updateNotice.count > 0
+                ? `${updateNotice.count} ${updateNotice.count === 1 ? "part is" : "parts are"} new or changed, marked in the text. You are where you left off.`
+                : "Some text was removed. You are where you left off."}
+            </p>
+            <div className="completion-actions">
+              {updateNotice.count > 0 && (
+                <button type="button" className="ghost-button" onClick={handleShowChange}>
+                  Show
+                </button>
+              )}
+              <button
+                type="button"
+                className="ghost-button"
+                onClick={() =>
+                  setUpdateNotice((previous) => (previous ? { ...previous, dismissed: true } : previous))
+                }
+              >
+                Dismiss
+              </button>
+            </div>
+          </section>
+        )}
       </main>
     </div>
   );

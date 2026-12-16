@@ -6,6 +6,7 @@
   "minimum_chrome_version": "116",
   "permissions": ["activeTab", "contextMenus", "scripting", "storage", "unlimitedStorage"],
   "host_permissions": ["https://*.githubusercontent.com/*"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
   "background": {
     "service_worker": "background.js",
     "type": "module"

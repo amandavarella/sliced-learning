@@ -10,9 +10,10 @@
 //
 // Chrome does not let extensions script its own pages (chrome://, about:,
 // other extensions), local files without an opt-in, or the Chrome Web Store,
-// so those still open the "unsupported" reader. The page is only read on a
-// toolbar click, through activeTab; the manifest grants no host permission
-// for the sites themselves.
+// so those still open the "unsupported" reader. A page is read on a toolbar
+// click, through activeTab; the manifest grants no host permission for the
+// sites themselves. Access to a site is only added when the reader's "Keep
+// up to date" button asks for it (liveUpdate.js).
 //
 // Confluence Cloud sites live on <site>.atlassian.net. Any site is accepted
 // (phase 6 generalised this from envato.atlassian.net so the mock e2e can use

@@ -170,7 +170,7 @@ The build writes `extension/dist/`:
 3. Click **Load unpacked** and pick `extension/dist`.
 4. After a rebuild, press the reload icon on the extension card.
 
-The manifest asks for `activeTab`, `contextMenus` (the **Read without slicing** menu items), `scripting`, `storage` and `unlimitedStorage`, plus one host permission, `https://*.githubusercontent.com/*`, so the service worker can fetch GitHub images the page cannot read (see Images above). It has no host permission for github.com, Confluence or any other site: the page is only read when you click the button, through `activeTab`.
+The manifest asks for `activeTab`, `contextMenus` (the **Read without slicing** menu items), `scripting`, `storage` and `unlimitedStorage`, plus one host permission, `https://*.githubusercontent.com/*`, so the service worker can fetch GitHub images the page cannot read (see Images above). It has no host permission for github.com, Confluence or any other site: a page is read when you click the button, through `activeTab`. Access to a site is only added when you press **Keep up to date** for it in the reader (`optional_host_permissions`, see Keeping a page up to date).
 
 ## Tests
 
@@ -211,9 +211,40 @@ Set `HEADED=1` to watch it and `SMOKE_URL` to capture another page.
 
 `scripts/e2e-confluence-mock.mjs` (`npm run e2e:confluence`, same environment variables) needs no network. It starts a local mock Confluence (rendered page, v2 page endpoint, v1 content search, attachment downloads, all but the page behind a mock session cookie) and routes `https://mock.atlassian.net/*` to it with Playwright. It captures three pages, one per route (`api-v2`, `api-v1`, `dom`), and checks kind, route, title, segment count, inlined images, the storage key and that no macro markup is left.
 
+`scripts/e2e-live-update.mjs` (`npm run e2e:live`, same environment variables) needs no network and takes about two minutes, because one step waits for the one-minute timer. Playwright answers a made-up GitHub file page in four versions. It checks that a change is taken in when the reader comes back to the tab, with the paragraph being read at the same height, the finished segment still finished and **Show** going to the first change; the same for a full page through the check button; that a change found while the tab stays in view waits behind **Update**; that a sign-in redirect is reported and changes nothing; and that a site without access shows **Keep up to date** and is not fetched. The GitHub and Confluence e2e scripts also wait for the live check on every page and expect "Up to date", so a page read again by fetch must come out the same as the one captured from its tab.
+
+`scripts/e2e-live-signed-in.mjs` (`npm run e2e:live-login`, same environment variables) checks live updates on a page behind a login. It starts a real local site instead of answering through Playwright, because Playwright's interception leaves SameSite cookies out of what it reports for a fetch from an extension page. The site only shows its page to a browser holding a `SameSite=Lax; HttpOnly` session cookie and sends everyone else to a sign-in page. The script checks that the reader's check arrives with the cookie, that a change is taken in with the reader's place kept, and that after signing out the check is reported as failed and the saved copy is left alone.
+
 `scripts/e2e-article-mock.mjs` (`npm run e2e:article`, same environment variables) needs no network. Playwright answers `https://example-article.test/learning/dns/dns-caching/` with `fixtures/article/learning-page.html`, its images with a 1x1 PNG, and aborts every other request; like the GitHub e2e it loads a temporary copy of `dist/` with host access to the fake site. It clicks a same-page link in the sliced training and checks the reader moves to the segment with that section. It also runs Read without slicing on the same page, from an address with an anchor, and checks the reader opens at that section and that a same-page link scrolls to it. It and checks the one-segment training under `<key>#full`, the reader without section navigation, the Library row, the menu item and the command. It checks the stored training (kind `article`, title, at least two segments, no banner, navigation, sidebar or footer text, the table, the code block's `language-bash` class, the image inlined, the storage key), the reader's "Web article" line, that the live page was not changed, that a `chrome://` URL and a tab the capture script cannot be injected into both open the unsupported message, and that a capture which fails part way (the test makes storage refuse the write) opens the reader with the reason. It never loads a real site: bot-protected sites such as Cloudflare's block automated browsers, which is the reason the extension reads pages from your own tab. `SCREENSHOT_DIR=<dir>` keeps `article-reader.png`.
 
 `scripts/e2e-mermaid.mjs` (`npm run e2e:mermaid`, same environment variables) needs no network. Playwright answers the mermaid README URL with `fixtures/github/blob-mermaid.html` and aborts every other request. The script opens each segment with a Mermaid block and checks that the reader drew at least one `figure.mermaid-diagram svg`, left no `code.language-mermaid`, kept a source disclosure per figure, redrew the figures for the dark scheme, fits them in the normal and wide layouts, and logged no CSP or eval error. `SCREENSHOT_DIR=<dir>` keeps `mermaid-reader.png` and `mermaid-reader-dark.png`.
+
+## Keeping a page up to date
+
+When the original page changes while you are reading it (you merge a pull request that edits the README you have open, for example), the reader brings the new version in and leaves you where you were. Code: `src/liveUpdate.js`, `client/src/hooks/useLiveUpdates.js`, `client/src/utils/readingPosition.js`.
+
+**Turning it on.** The sidebar shows **Keep up to date** the first time you read a page from a site. One click, and Chrome asks whether the extension may read that site (`optional_host_permissions`; nothing is granted until you ask). After that every page from the site is watched, with no further prompt. Access is per site and can be withdrawn under the extension's details in `chrome://extensions`.
+
+**When it looks.** The reader fetches the page address itself, with your login, and runs the same extractor and cleaning as a capture:
+
+| When | A change is |
+|---|---|
+| The training opens | taken in at once |
+| You come back to the reader tab (after pushing or merging elsewhere) | taken in at once. A look that finds nothing is repeated about 8, 23 and 53 seconds later, because a site can take a while to serve what was just pushed (GitHub kept the old page for over ten seconds in a real run) |
+| Once a minute while the tab stays in view | announced as "The page has changed", with an **Update** button, so the text does not move while you read |
+| You press the round **Check for changes now** button | taken in at once |
+
+Pages read with Readability or the generic capture (kinds `article` and `generic`) are only checked when you press the button: their text often differs on every load. A new version with less than half the words is always announced first. After a failed look the once-a-minute ones wait five minutes, or as long as the site asks with HTTP 429; coming back to the tab waits one minute at most, and the button always looks.
+
+**Your place.** Both versions are compared block by block (paragraphs, list items, headings, code blocks, table rows), by their text:
+
+- The block at the top of the window stays at the same height. If that block was rewritten, the nearest block around it that still exists is used, and failing that the same share of the way through.
+- In a sliced training the new text is sliced again, so a section may move to another segment. You land in the segment that holds your block. A segment counts as finished when most of its blocks that already existed came from segments you had finished; a segment of all-new text is unfinished.
+- Blocks that are new or were rewritten are marked in the text until you leave the training. A notice at the bottom of the window says how many, and **Show** goes to the first one.
+
+**What is never taken as an update.** A redirect (a sign-in page answers at another address), an error status, a page the extractor reads as another kind, or a Confluence page that could only be read by another route than the saved copy (`extraction.via`). The status line then reads "Could not check", with the reason on hover, and the saved copy is left alone.
+
+**How "changed" is decided.** `training.liveSignature` is a fingerprint of the cleaned page (structure, text, link targets, image addresses without their query) from the last look. A training that has none yet, such as one just captured from the toolbar, is compared by its text instead and takes the fingerprint when the text matches.
 
 ## Storage layout
 
@@ -222,7 +253,7 @@ All data lives in `chrome.storage.local`. `<key>` is the page URL normalised by 
 | Key | Value | Written by | Removed |
 |---|---|---|---|
 | `capture:<key>` | `{ title, html, sourceUrl, capturedAt, kind, stats, extraction, fullPage, anchor }` | service worker, on each click | by the reader once it slices the capture, on Continue, or with the training on Delete |
-| `training:<key>` | `{ payload, progress, capturedAt, progressUpdatedAt, stats, extraction }` | reader, after slicing; progress on every move | Delete in the Library |
+| `training:<key>` | `{ payload, progress, capturedAt, progressUpdatedAt, stats, extraction, liveSignature }` | reader, after slicing; progress on every move; a live update replaces `payload` and carries `progress` over | Delete in the Library |
 
 `payload` has the shape the server returns from `POST /api/process` (`type`, `title`, `sourceUrl`, `segmentMinutes`, `totalSegments`, `totalWords`, `segments[]`), plus `sourceKind`, the extractor's page kind (`confluence` for Confluence pages, `article` for other sites read with Readability). `extraction` is `{ via, format, apiErrors }` for Confluence (`format` is `export_view` or `view`, `apiErrors` lists why the API routes failed on a `dom` capture) and `null` elsewhere. `type` is always `"article"`. `progress` is `{ completed: boolean[], activeIndex }`. `progressUpdatedAt` is the ISO time of the last progress save (the capture time until then) and orders the Library.
 
@@ -246,6 +277,8 @@ When `training:<key>` and a newer `capture:<key>` both exist, the reader asks wh
 | `src/extractors/clean.js` | Strips GitHub UI, keeps heading anchors, replaces diagrams, absolutises URLs |
 | `src/extractors/inlineImages.js` | Inlines images as data URLs within the caps |
 | `src/imageFetch.js` | Page fetch with the service worker fallback |
+| `src/liveUpdate.js` | Live updates: site access, reading the page again by fetch, what counts as the same page |
+| `src/pageSignature.js` | Fingerprint of a cleaned page, to tell whether it changed |
 | `src/reader.html`, `src/reader.jsx` | Reader page entry, mounts `createReaderApp` from `client/src/ReaderRoot.jsx` |
 | `src/reader.css` | Undoes Chrome's default extension page font |
 | `src/extensionTrainingSource.js` | Training source backed by `chrome.storage.local`; slices with `shared/slice.js`, lists and deletes trainings, continue or re-slice |

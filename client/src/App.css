@@ -2114,6 +2114,123 @@ kbd {
   font-size: 0.9rem;
 }
 
+/* Live updates (hooks/useLiveUpdates.js): the status line in the sidebar */
+.live-updates {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+.live-updates-status {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.live-updates-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--success);
+}
+
+.live-updates-status.is-checking .live-updates-dot {
+  background: var(--text-muted);
+  animation: live-updates-pulse 1s ease-in-out infinite;
+}
+
+.live-updates-status.is-failed .live-updates-dot {
+  background: var(--danger);
+}
+
+.live-updates-status.is-pending {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.live-updates-status.is-pending .live-updates-dot {
+  background: var(--accent);
+}
+
+@keyframes live-updates-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-updates-status.is-checking .live-updates-dot {
+    animation: none;
+  }
+}
+
+.live-updates-check {
+  width: 32px;
+  height: 32px;
+}
+
+.live-updates-enable,
+.live-updates-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.45rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.live-updates-action {
+  border-color: transparent;
+  background: var(--accent);
+  color: #fff;
+}
+
+.live-updates-enable:hover {
+  background: var(--surface-2);
+}
+
+.live-updates-enable svg {
+  width: 15px;
+  height: 15px;
+}
+
+.live-updates-help {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+/* A block the last live update added or rewrote (hooks/useUpdatedMarks.js) */
+.article-segment-content .is-updated {
+  background: var(--accent-soft);
+  box-shadow: -0.75rem 0 0 var(--accent-soft), calc(-0.75rem - 3px) 0 0 var(--accent);
+}
+
+/* The notice after a live update. It sticks to the bottom of the window so
+   it shows wherever the reader is in the text, and takes no room above it. */
+.update-banner {
+  position: sticky;
+  bottom: 1rem;
+  z-index: 5;
+  box-shadow: var(--shadow), 0 0 0 1px var(--accent-ring);
+}
+
 .capture-banner .primary-button,
 .capture-banner .ghost-button {
   min-height: 38px;
