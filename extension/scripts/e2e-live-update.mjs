@@ -19,8 +19,8 @@
 //      height, the finished segment is still finished, and "Show" goes to
 //      the first change
 //   2. full page: the "Check for changes now" button does the same
-//   2b. a change the site serves a moment after the reader came back is
-//      still taken in, by the second look
+//   2b. a change the site serves a while after the reader came back is
+//      still taken in, by one of the further looks
 //   3. a change found while the tab stays in view waits behind "Update"
 //      (this step waits for the one-minute timer)
 //   4. a sign-in redirect is reported and leaves the training alone
@@ -293,16 +293,17 @@ try {
   if (!result.full.storedNew) problems.push("full page: the stored copy does not hold the new text");
   await shot(full, "full");
 
-  // 2b. The site serves the pushed change a moment after the reader came
-  // back: the second look, a few seconds later, still takes it in by itself
+  // 2b. The site serves the pushed change a while after the reader came
+  // back, after the second look too: a later look still takes it in by itself
   await full.locator(".update-banner button", { hasText: "Dismiss" }).dispatchEvent("click");
   result.late = { topBefore: await placeAt(full, "Paragraph 7.2", 200) };
   await full.waitForTimeout(5200);
   await full.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await full.waitForTimeout(2000);
+  // Past the look at the return and the one eight seconds after it
+  await full.waitForTimeout(11000);
   result.late.afterFirstLook = await full.locator(".update-banner").count();
   served = "v3b";
-  result.late.updated = await full.waitForSelector(".update-banner", { timeout: 15000 }).then(() => true, () => false);
+  result.late.updated = await full.waitForSelector(".update-banner", { timeout: 25000 }).then(() => true, () => false);
   await full.waitForTimeout(900);
   result.late.topAfter = await topOf(full, "Paragraph 7.2");
   result.late.stored = (await storedText(`${PAGE_URL}#full`)).includes("a moment after the reader came back");

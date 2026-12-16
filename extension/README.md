@@ -230,7 +230,7 @@ When the original page changes while you are reading it (you merge a pull reques
 | When | A change is |
 |---|---|
 | The training opens | taken in at once |
-| You come back to the reader tab (after pushing or merging elsewhere) | taken in at once. A look that finds nothing is repeated once, eight seconds later, because a site can take a moment to serve what was just pushed |
+| You come back to the reader tab (after pushing or merging elsewhere) | taken in at once. A look that finds nothing is repeated about 8, 23 and 53 seconds later, because a site can take a while to serve what was just pushed (GitHub kept the old page for over ten seconds in a real run) |
 | Once a minute while the tab stays in view | announced as "The page has changed", with an **Update** button, so the text does not move while you read |
 | You press the round **Check for changes now** button | taken in at once |
 

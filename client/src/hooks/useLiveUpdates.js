@@ -6,9 +6,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 //
 // - when the training opens, and each time the reader comes back to the tab
 //   (the moment after pushing a change elsewhere), a change is taken in at
-//   once through `onUpdate`. A site can take a few seconds to serve what was
-//   just pushed, so a look on the way back that finds nothing is repeated
-//   once, shortly after, and still counts as coming back.
+//   once through `onUpdate`. A site can take a while to serve what was just
+//   pushed (GitHub kept the old page for over ten seconds in a real run), so
+//   a look on the way back that finds nothing is repeated a few times over
+//   the next minute, and those still count as coming back.
 // - once a minute while the tab stays in view, a change is only announced
 //   (`pending`), so the text never moves under the reader's eyes
 // - a version with less than half the text (`update.shrunk`) is always
@@ -28,8 +29,9 @@ const INTERVAL_MS = 60000;
 const RETURN_GAP_MS = 5000;
 const FAILURE_PAUSE_MS = 5 * 60 * 1000;
 const RETURN_PAUSE_MS = 60 * 1000;
-// The second look after coming back to the tab
-const FOLLOW_UP_MS = 8000;
+// The further looks after coming back to the tab, each counted from the one
+// before: about 8, 23 and 53 seconds after the return
+const FOLLOW_UPS_MS = [8000, 15000, 30000];
 
 const initialState = { access: "unknown", phase: "idle", checkedAt: null, error: "", pending: null };
 
@@ -49,6 +51,7 @@ export const useLiveUpdates = ({ source, training, onUpdate }) => {
   // { at, ms }: when the last look failed and how long to stay away
   const failureRef = useRef(null);
   const followUpRef = useRef(null);
+  const followUpStepRef = useRef(0);
   useEffect(() => {
     trainingRef.current = training;
     onUpdateRef.current = onUpdate;
@@ -79,12 +82,18 @@ export const useLiveUpdates = ({ source, training, onUpdate }) => {
           return;
         }
         const takeNow = result.changed && trigger !== "interval" && !result.update.shrunk;
-        if (!result.changed && trigger === "return") {
+        if (trigger === "return") {
+          followUpStepRef.current = 0;
+        }
+        const followsReturn = trigger === "return" || trigger === "follow-up";
+        if (!result.changed && followsReturn && followUpStepRef.current < FOLLOW_UPS_MS.length) {
+          const delay = FOLLOW_UPS_MS[followUpStepRef.current];
+          followUpStepRef.current += 1;
           followUpRef.current = setTimeout(() => {
             if (document.visibilityState === "visible") {
               check("follow-up");
             }
-          }, FOLLOW_UP_MS);
+          }, delay);
         }
         if (takeNow) {
           await onUpdateRef.current?.(result.update);
