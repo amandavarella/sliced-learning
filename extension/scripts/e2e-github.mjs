@@ -248,7 +248,11 @@ try {
         reason: await reader.locator(".live-updates-status").getAttribute("title").catch(() => null),
         reportedChange: (await reader.locator(".update-banner").count()) > 0,
       };
-      if (!/^Up to date/.test(result.live.status)) {
+      // GitHub often answers a signed-out, automated browser with 429 on
+      // file pages. The reader then reports it and waits; that says nothing
+      // about how the page reads, so it is noted and not counted as a failure.
+      result.live.rateLimited = /slow down/.test(result.live.reason || "");
+      if (!/^Up to date/.test(result.live.status) && !result.live.rateLimited) {
         problems.push(`live check: "${result.live.status}" ${result.live.reason || ""}`);
       }
       if (result.live.reportedChange) problems.push("live check reported a change on an unchanged page");
