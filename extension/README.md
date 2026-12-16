@@ -230,11 +230,11 @@ When the original page changes while you are reading it (you merge a pull reques
 | When | A change is |
 |---|---|
 | The training opens | taken in at once |
-| You come back to the reader tab (after pushing or merging elsewhere) | taken in at once |
+| You come back to the reader tab (after pushing or merging elsewhere) | taken in at once. A look that finds nothing is repeated once, eight seconds later, because a site can take a moment to serve what was just pushed |
 | Once a minute while the tab stays in view | announced as "The page has changed", with an **Update** button, so the text does not move while you read |
 | You press the round **Check for changes now** button | taken in at once |
 
-Pages read with Readability or the generic capture (kinds `article` and `generic`) are only checked when you press the button: their text often differs on every load. A new version with less than half the words is always announced first. After a failed look the background ones wait five minutes, or as long as the site asks with HTTP 429.
+Pages read with Readability or the generic capture (kinds `article` and `generic`) are only checked when you press the button: their text often differs on every load. A new version with less than half the words is always announced first. After a failed look the once-a-minute ones wait five minutes, or as long as the site asks with HTTP 429; coming back to the tab waits one minute at most, and the button always looks.
 
 **Your place.** Both versions are compared block by block (paragraphs, list items, headings, code blocks, table rows), by their text:
 

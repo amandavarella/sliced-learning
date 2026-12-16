@@ -19,6 +19,8 @@
 //      height, the finished segment is still finished, and "Show" goes to
 //      the first change
 //   2. full page: the "Check for changes now" button does the same
+//   2b. a change the site serves a moment after the reader came back is
+//      still taken in, by the second look
 //   3. a change found while the tab stays in view waits behind "Update"
 //      (this step waits for the one-minute timer)
 //   4. a sign-in redirect is reported and leaves the training alone
@@ -68,15 +70,20 @@ const pageHtml = ({ insertAfterHeading = {}, rewrite = {} } = {}) => {
 const INSERTED = "Inserted paragraph. Retries now back off for up to a minute before the message is parked.";
 const REWRITTEN = "Paragraph 9.2, rewritten. The batch size is now set per tenant.";
 const SECOND_INSERT = "Second inserted paragraph. The dashboard shows the parked messages as well.";
+const LATE_EDIT = "Paragraph 5.1, rewritten a moment after the reader came back.";
 const THIRD_EDIT = "Paragraph 2.1, rewritten while the tab stayed in view.";
 
 const VERSIONS = {
   v1: pageHtml(),
   v2: pageHtml({ insertAfterHeading: { 1: INSERTED }, rewrite: { "9.2": REWRITTEN } }),
   v3: pageHtml({ insertAfterHeading: { 1: INSERTED, 3: SECOND_INSERT }, rewrite: { "9.2": REWRITTEN } }),
+  v3b: pageHtml({
+    insertAfterHeading: { 1: INSERTED, 3: SECOND_INSERT },
+    rewrite: { "9.2": REWRITTEN, "5.1": LATE_EDIT },
+  }),
   v4: pageHtml({
     insertAfterHeading: { 1: INSERTED, 3: SECOND_INSERT },
-    rewrite: { "9.2": REWRITTEN, "2.1": THIRD_EDIT },
+    rewrite: { "9.2": REWRITTEN, "5.1": LATE_EDIT, "2.1": THIRD_EDIT },
   }),
 };
 
@@ -286,8 +293,25 @@ try {
   if (!result.full.storedNew) problems.push("full page: the stored copy does not hold the new text");
   await shot(full, "full");
 
+  // 2b. The site serves the pushed change a moment after the reader came
+  // back: the second look, a few seconds later, still takes it in by itself
+  await full.locator(".update-banner button", { hasText: "Dismiss" }).dispatchEvent("click");
+  result.late = { topBefore: await placeAt(full, "Paragraph 7.2", 200) };
+  await full.waitForTimeout(5200);
+  await full.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await full.waitForTimeout(2000);
+  result.late.afterFirstLook = await full.locator(".update-banner").count();
+  served = "v3b";
+  result.late.updated = await full.waitForSelector(".update-banner", { timeout: 15000 }).then(() => true, () => false);
+  await full.waitForTimeout(900);
+  result.late.topAfter = await topOf(full, "Paragraph 7.2");
+  result.late.stored = (await storedText(`${PAGE_URL}#full`)).includes("a moment after the reader came back");
+  if (result.late.afterFirstLook) problems.push("late change: an update was reported before the page changed");
+  if (!result.late.updated || !result.late.stored) problems.push("a change served a moment after coming back was not taken in");
+  near("late change: the paragraph being read", result.late.topAfter, result.late.topBefore);
+
   // 3. A change found while the tab stays in view waits behind "Update"
-  await full.locator(".update-banner button", { hasText: "Dismiss" }).click();
+  await full.locator(".update-banner button", { hasText: "Dismiss" }).dispatchEvent("click");
   result.waiting = { topBefore: await placeAt(full, "Paragraph 7.2", 200) };
   served = "v4";
   await waitForStatus(full, /The page has changed/, 80000);
