@@ -73,6 +73,14 @@ export const ExternalLinkIcon = () => (
   </svg>
 );
 
+export const RefreshIcon = () => (
+  <svg {...baseProps}>
+    <path d="M21 12a9 9 0 0 1-15.5 6.2L3 16" />
+    <path d="M3 12a9 9 0 0 1 15.5-6.2L21 8" />
+    <path d="M21 3v5h-5M3 21v-5h5" />
+  </svg>
+);
+
 export const ArrowLeftIcon = () => (
   <svg {...baseProps}>
     <path d="M19 12H5M12 19l-7-7 7-7" />

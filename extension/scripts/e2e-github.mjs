@@ -21,6 +21,10 @@
 // Prettylights keyword span (span.pl-k) gets a colour of its own and that the
 // block background follows the theme (src/githubSyntax.css).
 //
+// On every page it then waits for the reader's live update check
+// (src/liveUpdate.js), which fetches the page again, and expects "Up to
+// date": the fetched page must read the same as the one captured from the tab.
+//
 // Environment: PLAYWRIGHT_MODULE, CHROMIUM_PATH and HEADED=1, as in
 // e2e-smoke.mjs. E2E_ONLY=issue,pr runs a subset by kind. SCREENSHOT_DIR=<dir>
 // saves code-light.png and code-dark.png of that code block.
@@ -229,6 +233,26 @@ try {
         result.syntaxColours = syntax.colours;
         problems.push(...syntax.problems);
       }
+      // Live updates: read again by fetch, the real page must come out the
+      // same as the capture from its tab, so nothing is reported as changed
+      await reader
+        .waitForFunction(
+          () => /Up to date|Could not check/.test(document.querySelector(".live-updates-status")?.textContent || ""),
+          null,
+          { timeout: 45000 },
+        )
+        .catch(() => {});
+      await reader.waitForTimeout(500);
+      result.live = {
+        status: await reader.locator(".live-updates-status").innerText().catch(() => ""),
+        reason: await reader.locator(".live-updates-status").getAttribute("title").catch(() => null),
+        reportedChange: (await reader.locator(".update-banner").count()) > 0,
+      };
+      if (!/^Up to date/.test(result.live.status)) {
+        problems.push(`live check: "${result.live.status}" ${result.live.reason || ""}`);
+      }
+      if (result.live.reportedChange) problems.push("live check reported a change on an unchanged page");
+
       result.ok = problems.length === 0;
       if (problems.length) {
         result.problems = problems;

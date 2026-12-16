@@ -5,6 +5,14 @@ import DOMPurify from "dompurify";
 import { sliceHtml } from "../../shared/slice.js";
 import { createBrowserDom } from "../../shared/dom/browser.js";
 import { createSanitizer } from "../../shared/sanitize.js";
+import { listBlocks } from "../../client/src/utils/readingPosition.js";
+import {
+  checksInBackground,
+  fetchLatest,
+  hasAccess,
+  inlineLatestImages,
+  requestAccess,
+} from "./liveUpdate.js";
 import { formatBytes, kindLabel, siteOf, skippedImagesNote } from "./sourceKinds.js";
 import {
   bytesInUse,
@@ -150,6 +158,119 @@ const toSummary = ([key, stored]) => {
 
 const byLastUpdate = (left, right) => (right.updatedAt || "").localeCompare(left.updatedAt || "");
 
+// Live updates (liveUpdate.js). The newest version built for a training is
+// kept here until it is applied, so a change that waits for the reader is
+// not fetched and inlined again on every check.
+const builtUpdates = new Map();
+
+const siteName = (sourceUrl) => {
+  try {
+    return new URL(sourceUrl).hostname.replace(/^www\./, "");
+  } catch {
+    return "this site";
+  }
+};
+
+const parseSegment = (html) => new DOMParser().parseFromString(`<body>${html}</body>`, "text/html").body;
+
+const sameText = (left, right) => {
+  const leftTexts = listBlocks(left.segments, parseSegment).map((block) => block.text);
+  const rightTexts = listBlocks(right.segments, parseSegment).map((block) => block.text);
+  return leftTexts.length === rightTexts.length && leftTexts.every((text, index) => text === rightTexts[index]);
+};
+
+const captureOf = (stored, latest, html, stats = null) => ({
+  title: latest.title,
+  html,
+  sourceUrl: stored.payload.sourceUrl,
+  capturedAt: new Date().toISOString(),
+  kind: latest.kind,
+  stats,
+  extraction: latest.extraction,
+  fullPage: Boolean(stored.payload.unsliced),
+});
+
+// Whether the page differs from the saved training. A training checked
+// before carries the signature it was last compared with. One that was never
+// checked (captured from the toolbar) is compared by its text instead, and
+// takes the signature when the text is the same.
+const differsFromSaved = async (key, stored, latest) => {
+  if (stored.liveSignature) {
+    return stored.liveSignature !== latest.signature;
+  }
+  const textOnly = sliceCapture(captureOf(stored, latest, latest.body.outerHTML));
+  if (!sameText(stored.payload, textOnly)) {
+    return true;
+  }
+  const current = await readTraining(key);
+  if (current) {
+    await writeTraining(key, { ...current, liveSignature: latest.signature });
+  }
+  return false;
+};
+
+const checkForUpdate = async (training) => {
+  const key = training?.storageKey;
+  const stored = key ? await readTraining(key) : null;
+  if (!stored) {
+    return { changed: false };
+  }
+  const latest = await fetchLatest({
+    sourceUrl: stored.payload.sourceUrl,
+    kind: stored.payload.sourceKind,
+    via: stored.extraction?.via || null,
+  });
+  if (!(await differsFromSaved(key, stored, latest))) {
+    builtUpdates.delete(key);
+    return { changed: false };
+  }
+  const built = builtUpdates.get(key);
+  if (built?.signature === latest.signature) {
+    return { changed: true, update: built };
+  }
+  const stats = await inlineLatestImages(latest.body, {
+    sendMessage: (message) => chrome.runtime.sendMessage(message),
+  });
+  const capture = captureOf(stored, latest, latest.body.outerHTML, stats);
+  const payload = sliceCapture(capture);
+  const update = {
+    signature: latest.signature,
+    payload,
+    // Less than half the text is left. That may be a real cut, or a page
+    // that came back incomplete, so the reader is asked before it replaces
+    // the saved copy.
+    shrunk: payload.totalWords * 2 < (stored.payload.totalWords || 0),
+    capturedAt: capture.capturedAt,
+    stats,
+    extraction: capture.extraction,
+  };
+  builtUpdates.set(key, update);
+  return { changed: true, update };
+};
+
+// Replaces the saved training with the update. `progress` is the reader's
+// place carried over to the new segments.
+const applyUpdate = async (training, update, progress) => {
+  const key = training.storageKey;
+  const stored = await readTraining(key);
+  if (!stored) {
+    throw new Error(MISSING_MESSAGE);
+  }
+  const next = {
+    ...stored,
+    payload: update.payload,
+    progress: progress || emptyProgress(update.payload),
+    capturedAt: update.capturedAt,
+    progressUpdatedAt: new Date().toISOString(),
+    stats: update.stats || null,
+    extraction: update.extraction || null,
+    liveSignature: update.signature,
+  };
+  await writeTraining(key, next);
+  builtUpdates.delete(key);
+  return toReaderTraining(key, next);
+};
+
 // The key whose ?key= the reader last wrote, so a reset to the library can
 // clear it without the first, empty render clearing the key being loaded
 let syncedKey = null;
@@ -254,6 +375,22 @@ export const extensionTrainingSource = {
 
   getTrainingNotes(training) {
     return [skippedImagesNote(training.stats)].filter(Boolean);
+  },
+
+  // Live updates: the reader checks the original page for changes and takes
+  // the new version in, keeping the reader's place (liveUpdate.js)
+  liveUpdates: {
+    // "granted", or "needed" when Chrome has not been asked for this site
+    async access(training) {
+      return (await hasAccess(training?.sourceUrl)) ? "granted" : "needed";
+    },
+    // Call from a click; resolves true when access was given
+    requestAccess: (training) => requestAccess(training?.sourceUrl),
+    siteName: (training) => siteName(training?.sourceUrl),
+    // False for pages only checked when the reader asks
+    background: (training) => checksInBackground(training?.sourceKind),
+    check: checkForUpdate,
+    apply: applyUpdate,
   },
 
   // Confluence pages are documentation with wide tables, so they get the

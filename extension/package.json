@@ -16,6 +16,7 @@
     "e2e:mermaid": "node scripts/e2e-mermaid.mjs",
     "e2e:article": "node scripts/e2e-article-mock.mjs",
     "e2e:tables-copy": "node scripts/e2e-tables-copy.mjs",
+    "e2e:live": "node scripts/e2e-live-update.mjs",
     "test": "node --test src/"
   },
   "dependencies": {

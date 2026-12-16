@@ -4,13 +4,16 @@
 //                   Written by the service worker on a toolbar click. The
 //                   reader slices it into a training, or, when a training
 //                   already exists, asks first and deletes it on "Continue".
-//   training:<key>  { payload, progress, capturedAt, progressUpdatedAt, stats, extraction }
+//   training:<key>  { payload, progress, capturedAt, progressUpdatedAt, stats, extraction, liveSignature }
 //                   The sliced training (the same shape the server returns
 //                   from POST /api/process) plus the learner's progress.
 //                   payload.sourceKind is the extractor's page kind
 //                   (blob, wiki, issue...); stats are the image inlining
 //                   counts from the capture. progressUpdatedAt is set on
 //                   every progress save and orders the library.
+//                   liveSignature is the fingerprint of the page the
+//                   training was last compared with (liveUpdate.js); a
+//                   live update replaces payload and carries progress over.
 //
 // <key> is the normalised page URL from urlKey.js. A page read without
 // slicing uses <key>#full, with payload.unsliced set and one segment holding

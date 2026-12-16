@@ -166,13 +166,32 @@ await context.addCookies([
 // Rewrite the mock site to the local server. The browser's own Cookie header
 // is passed on as x-mock-cookie, since route.fetch to another host would not
 // carry it, so the server sees exactly what the page sent.
+//
+// The reader's live update check (src/liveUpdate.js) fetches from an
+// extension page. Chrome sends the session cookie on such a fetch when the
+// extension has access to the site, but Playwright's interception leaves
+// SameSite cookies out of the headers it reports for it. For those requests
+// the cookie is taken from the browser's jar instead, when they ask for
+// credentials at all.
+const fromExtensionPage = (request) => {
+  try {
+    return Boolean(request.frame()?.url().startsWith("chrome-extension://"));
+  } catch {
+    return false;
+  }
+};
+
 await context.route(`${SITE}/**`, async (route) => {
   const request = route.request();
   const headers = await request.allHeaders();
+  let cookie = headers.cookie || "";
+  if (!cookie && fromExtensionPage(request)) {
+    cookie = (await context.cookies(SITE)).map(({ name, value }) => `${name}=${value}`).join("; ");
+  }
   const target = local + new URL(request.url()).pathname + new URL(request.url()).search;
   const response = await route.fetch({
     url: target,
-    headers: { ...headers, "x-mock-cookie": headers.cookie || "" },
+    headers: { ...headers, "x-mock-cookie": cookie },
   });
   await route.fulfill({ response });
 });
@@ -264,6 +283,20 @@ try {
         }, url),
       );
       await reader.waitForSelector(".segment-item", { timeout: 30000 });
+      // The live update check reads the page again by the same route, and
+      // must find it unchanged
+      await reader
+        .waitForFunction(
+          () => /Up to date|Could not check/.test(document.querySelector(".live-updates-status")?.textContent || ""),
+          null,
+          { timeout: 30000 },
+        )
+        .catch(() => {});
+      const live = {
+        status: await reader.locator(".live-updates-status").innerText().catch(() => ""),
+        reason: await reader.locator(".live-updates-status").getAttribute("title").catch(() => null),
+        reportedChange: (await reader.locator(".update-banner").count()) > 0,
+      };
       await reader.setViewportSize(VIEWPORT);
       const layout = await measureLayout(reader);
       if (page.id === PAGES[0].id && process.env.SCREENSHOT_DIR) {
@@ -298,12 +331,15 @@ try {
         images: (html.match(/<img/g) || []).length,
         details: (html.match(/<details/g) || []).length,
         stats,
+        live,
         layout,
         broad,
         narrow,
       });
 
       const problems = [];
+      if (!/^Up to date/.test(live.status)) problems.push(`live check: "${live.status}" ${live.reason || ""}`);
+      if (live.reportedChange) problems.push("live check reported a change on an unchanged page");
       if (payload.sourceKind !== "confluence") problems.push(`kind ${payload.sourceKind}, expected confluence`);
       if (result.via !== page.via) problems.push(`via ${result.via}, expected ${page.via}`);
       if (payload.title !== page.title) problems.push(`title "${payload.title}", expected "${page.title}"`);

@@ -345,6 +345,12 @@ try {
   await unsupported.waitForSelector(".library-empty", { timeout: 15000 });
   results.unsupportedLinksToLibrary = true;
 
+  // The reader's live update check fetches the GitHub page again. GitHub
+  // sometimes answers a signed-out, automated browser with 429; the reader
+  // then shows "Could not check" and Chrome logs the failed request.
+  const expectedErrors = readerErrors.filter((message) => /status of 429/.test(message));
+  results.rateLimited = expectedErrors.length;
+  readerErrors.splice(0, readerErrors.length, ...readerErrors.filter((message) => !expectedErrors.includes(message)));
   results.consoleErrors = readerErrors;
   assert(readerErrors.length === 0, `reader console errors: ${readerErrors.join(" | ")}`);
 
