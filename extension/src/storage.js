@@ -1,6 +1,6 @@
 // chrome.storage.local layout:
 //
-//   capture:<key>   { title, html, sourceUrl, capturedAt, kind, stats, extraction, fullPage }
+//   capture:<key>   { title, html, sourceUrl, capturedAt, kind, stats, extraction, fullPage, anchor }
 //                   Written by the service worker on a toolbar click. The
 //                   reader slices it into a training, or, when a training
 //                   already exists, asks first and deletes it on "Continue".

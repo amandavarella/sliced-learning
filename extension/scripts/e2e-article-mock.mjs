@@ -127,6 +127,26 @@ try {
     await reader.screenshot({ path: join(process.env.SCREENSHOT_DIR, "article-reader.png") });
   }
 
+  // A link to a section of the same page moves to the segment that holds
+  // the section instead of opening the original page
+  const pagesBefore = context.pages().length;
+  await reader.locator('.segment-body a[href$="#clearing-caches"]').click();
+  await reader.waitForSelector('.segment-body [id="clearing-caches"]', { timeout: 5000 }).catch(() => {});
+  await reader.waitForTimeout(700);
+  result.anchorLink = {
+    segment: await reader.locator(".segment-counter").innerText(),
+    headingTop: await reader
+      .locator('.segment-body [id="clearing-caches"]')
+      .evaluate((node) => Math.round(node.getBoundingClientRect().top))
+      .catch(() => null),
+    stayedInReader: isReader(reader) && context.pages().length === pagesBefore,
+  };
+  if (result.anchorLink.headingTop === null) problems.push("a same-page link did not move to the segment with its section");
+  else if (result.anchorLink.headingTop < 0 || result.anchorLink.headingTop > 300) {
+    problems.push(`a same-page link left its section at ${result.anchorLink.headingTop}px from the top`);
+  }
+  if (!result.anchorLink.stayedInReader) problems.push("a same-page link left the reader");
+
   // The live page is untouched by the capture
   result.liveBannerKept = await source.locator(".cookie-banner").count();
   if (result.liveBannerKept !== 1) problems.push("the capture changed the live page");
@@ -171,6 +191,8 @@ try {
   // same handler with fullPage) stores the whole page as one segment under
   // its own key, beside the sliced training, and the reader shows it without
   // section navigation
+  // The tab's address points at a section, so the full page opens there
+  await source.goto(`${PAGE_URL}#clearing-caches`);
   const fullReader = await waitForReader(() =>
     worker.evaluate(async (pageUrl) => {
       const [tab] = await chrome.tabs.query({ url: pageUrl });
@@ -178,6 +200,45 @@ try {
     }, PAGE_URL),
   );
   await fullReader.waitForSelector(".segment-body", { timeout: 30000 });
+  await fullReader.waitForTimeout(1000);
+  const sectionTop = () =>
+    fullReader
+      .locator('.segment-body [id="clearing-caches"]')
+      .evaluate((node) => Math.round(node.getBoundingClientRect().top))
+      .catch(() => null);
+  result.fullPageAnchor = { openedAt: await sectionTop(), scrollY: await fullReader.evaluate(() => window.scrollY) };
+  await fullReader.evaluate(() => window.scrollTo(0, 0));
+  await fullReader.locator('.segment-body a[href$="#clearing-caches"]:not(.heading-anchor)').click();
+  await fullReader.waitForTimeout(1000);
+  result.fullPageAnchor.afterLink = await sectionTop();
+
+  // Each heading with an anchor carries a link icon that points at the
+  // section on the original page and brings the heading to the top
+  const headingIcon = fullReader.locator('.segment-body [id="clearing-caches"] > a.heading-anchor');
+  result.headingIcon = {
+    count: await headingIcon.count(),
+    href: await headingIcon.getAttribute("href").catch(() => null),
+  };
+  await fullReader.evaluate(() => window.scrollTo(0, 0));
+  await fullReader.locator('.segment-body [id="clearing-caches"]').hover();
+  await fullReader.waitForTimeout(400);
+  result.headingIcon.opacityOnHover = await headingIcon.evaluate((node) => getComputedStyle(node).opacity).catch(() => null);
+  if (process.env.SCREENSHOT_DIR) {
+    await fullReader.screenshot({ path: join(process.env.SCREENSHOT_DIR, "article-heading-icon.png") });
+  }
+  await headingIcon.click().catch(() => {});
+  await fullReader.waitForTimeout(1000);
+  result.headingIcon.afterClick = await sectionTop();
+  result.headingIcon.stayedInReader = isReader(fullReader);
+  if (result.headingIcon.count !== 1) problems.push(`a heading with an anchor has ${result.headingIcon.count} link icons`);
+  if (result.headingIcon.href !== `${PAGE_URL}#clearing-caches`) problems.push(`the heading icon links to ${result.headingIcon.href}`);
+  if (result.headingIcon.opacityOnHover !== "1") problems.push(`the heading icon has opacity ${result.headingIcon.opacityOnHover} on hover`);
+  if (!result.headingIcon.stayedInReader) problems.push("the heading icon left the reader");
+
+  for (const [name, top] of Object.entries({ "opened at": result.fullPageAnchor.openedAt, "after its link": result.fullPageAnchor.afterLink, "after its heading icon": result.headingIcon.afterClick })) {
+    if (top === null || top < 0 || top > 300) problems.push(`full page: the section is ${top}px from the top (${name})`);
+  }
+  if (!(result.fullPageAnchor.scrollY > 0)) problems.push("the full page did not open at the section in the address");
   const afterFull = await worker.evaluate(() => chrome.storage.local.get(null));
   const full = afterFull[`training:${PAGE_URL}#full`];
   const fullHtml = full?.payload.segments.map((segment) => segment.html || "").join("") || "";

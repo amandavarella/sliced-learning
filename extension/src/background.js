@@ -58,6 +58,16 @@ const capture = async (tabId) => {
 
 // Why a capture failed, for the reader's message. Kept short: it travels in
 // the reader URL.
+// The section the tab's address points at ("#installation"), so a page read
+// without slicing opens there
+const anchorOf = (url) => {
+  try {
+    return decodeURIComponent(new URL(url).hash.slice(1));
+  } catch {
+    return "";
+  }
+};
+
 const failureReason = (error) => String(error?.message || error || "Unknown error").slice(0, 300);
 
 // `fullPage` is the "Read without slicing" route: the same capture, stored
@@ -74,7 +84,11 @@ export const handleActionClick = async (tab, { fullPage = false } = {}) => {
     const result = await capture(tab.id);
     // Stored even when a training already exists: the reader then asks whether
     // to continue the saved training or re-slice from this capture
-    await writeCapture(key, { ...result, sourceUrl: result.sourceUrl || tab.url, fullPage });
+    await writeCapture(key, {
+      ...result, sourceUrl: result.sourceUrl || tab.url,
+      fullPage,
+      anchor: anchorOf(tab.url),
+    });
     return await openOrFocusReader(readerUrl({ key }));
   } catch (error) {
     if (error instanceof CannotScriptPageError) {

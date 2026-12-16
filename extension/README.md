@@ -20,6 +20,17 @@ The capture is the same as for slicing (extractor, cleaning, inlined images). Th
 
 The full page is stored as `training:<key>#full`, beside the sliced training of the same page, so reading a page whole never replaces a training or its progress. The Library lists it as "Full page, not sliced" and counts it apart from the trainings. Choosing **Read without slicing** again on a page with a saved copy shows the banner with **Continue** and **Refresh**.
 
+## Anchors
+
+The original page's anchors keep working in the reader:
+
+- **Ids are kept.** Headings and other elements keep their `id`. On GitHub the id sits on the permalink beside the heading, which is removed as UI, so `src/extractors/clean.js` moves it to the heading first and drops GitHub's `user-content-` prefix. The id is then the name used in the page's links and address (`#installation`).
+- **Links to a section of the same page stay in the reader.** The capture makes every link absolute, so such a link reads `<page URL>#<id>`. The reader (`client/src/utils/anchors.js`) recognises it and goes to the section: it scrolls there in a full page, and in a sliced training it first opens the segment that holds the section. A link to an anchor the training does not hold opens the original page, as do Cmd, Ctrl, Shift and middle clicks.
+- **A full page opens at the section in the tab's address.** Read without slicing on `.../README.md#what-still-works` opens the reader scrolled to that heading. The anchor is stored with the capture (`anchor`). A sliced training does not do this: it opens at the first segment, or at your saved position.
+- **Headings show a link icon.** Hovering a heading that has an id shows a link icon in the margin to its left, as on GitHub (`client/src/hooks/useHeadingAnchors.js`). The icon links to that section of the original page. A click copies the link and brings the heading to the top of the reader.
+
+Trainings captured before this change have no GitHub heading ids; capture the page again to get them. Confluence's table of contents macro is still removed, and Readability decides which ids survive on other sites.
+
 ## Supported GitHub pages
 
 | Page | Example | Page kind (`payload.sourceKind`) | What is captured |
@@ -200,7 +211,7 @@ Set `HEADED=1` to watch it and `SMOKE_URL` to capture another page.
 
 `scripts/e2e-confluence-mock.mjs` (`npm run e2e:confluence`, same environment variables) needs no network. It starts a local mock Confluence (rendered page, v2 page endpoint, v1 content search, attachment downloads, all but the page behind a mock session cookie) and routes `https://mock.atlassian.net/*` to it with Playwright. It captures three pages, one per route (`api-v2`, `api-v1`, `dom`), and checks kind, route, title, segment count, inlined images, the storage key and that no macro markup is left.
 
-`scripts/e2e-article-mock.mjs` (`npm run e2e:article`, same environment variables) needs no network. Playwright answers `https://example-article.test/learning/dns/dns-caching/` with `fixtures/article/learning-page.html`, its images with a 1x1 PNG, and aborts every other request; like the GitHub e2e it loads a temporary copy of `dist/` with host access to the fake site. It also runs Read without slicing on the same page and checks the one-segment training under `<key>#full`, the reader without section navigation, the Library row, the menu item and the command. It checks the stored training (kind `article`, title, at least two segments, no banner, navigation, sidebar or footer text, the table, the code block's `language-bash` class, the image inlined, the storage key), the reader's "Web article" line, that the live page was not changed, that a `chrome://` URL and a tab the capture script cannot be injected into both open the unsupported message, and that a capture which fails part way (the test makes storage refuse the write) opens the reader with the reason. It never loads a real site: bot-protected sites such as Cloudflare's block automated browsers, which is the reason the extension reads pages from your own tab. `SCREENSHOT_DIR=<dir>` keeps `article-reader.png`.
+`scripts/e2e-article-mock.mjs` (`npm run e2e:article`, same environment variables) needs no network. Playwright answers `https://example-article.test/learning/dns/dns-caching/` with `fixtures/article/learning-page.html`, its images with a 1x1 PNG, and aborts every other request; like the GitHub e2e it loads a temporary copy of `dist/` with host access to the fake site. It clicks a same-page link in the sliced training and checks the reader moves to the segment with that section. It also runs Read without slicing on the same page, from an address with an anchor, and checks the reader opens at that section and that a same-page link scrolls to it. It and checks the one-segment training under `<key>#full`, the reader without section navigation, the Library row, the menu item and the command. It checks the stored training (kind `article`, title, at least two segments, no banner, navigation, sidebar or footer text, the table, the code block's `language-bash` class, the image inlined, the storage key), the reader's "Web article" line, that the live page was not changed, that a `chrome://` URL and a tab the capture script cannot be injected into both open the unsupported message, and that a capture which fails part way (the test makes storage refuse the write) opens the reader with the reason. It never loads a real site: bot-protected sites such as Cloudflare's block automated browsers, which is the reason the extension reads pages from your own tab. `SCREENSHOT_DIR=<dir>` keeps `article-reader.png`.
 
 `scripts/e2e-mermaid.mjs` (`npm run e2e:mermaid`, same environment variables) needs no network. Playwright answers the mermaid README URL with `fixtures/github/blob-mermaid.html` and aborts every other request. The script opens each segment with a Mermaid block and checks that the reader drew at least one `figure.mermaid-diagram svg`, left no `code.language-mermaid`, kept a source disclosure per figure, redrew the figures for the dark scheme, fits them in the normal and wide layouts, and logged no CSP or eval error. `SCREENSHOT_DIR=<dir>` keeps `mermaid-reader.png` and `mermaid-reader-dark.png`.
 
@@ -210,7 +221,7 @@ All data lives in `chrome.storage.local`. `<key>` is the page URL normalised by 
 
 | Key | Value | Written by | Removed |
 |---|---|---|---|
-| `capture:<key>` | `{ title, html, sourceUrl, capturedAt, kind, stats, extraction, fullPage }` | service worker, on each click | by the reader once it slices the capture, on Continue, or with the training on Delete |
+| `capture:<key>` | `{ title, html, sourceUrl, capturedAt, kind, stats, extraction, fullPage, anchor }` | service worker, on each click | by the reader once it slices the capture, on Continue, or with the training on Delete |
 | `training:<key>` | `{ payload, progress, capturedAt, progressUpdatedAt, stats, extraction }` | reader, after slicing; progress on every move | Delete in the Library |
 
 `payload` has the shape the server returns from `POST /api/process` (`type`, `title`, `sourceUrl`, `segmentMinutes`, `totalSegments`, `totalWords`, `segments[]`), plus `sourceKind`, the extractor's page kind (`confluence` for Confluence pages, `article` for other sites read with Readability). `extraction` is `{ via, format, apiErrors }` for Confluence (`format` is `export_view` or `view`, `apiErrors` lists why the API routes failed on a `dom` capture) and `null` elsewhere. `type` is always `"article"`. `progress` is `{ completed: boolean[], activeIndex }`. `progressUpdatedAt` is the ISO time of the last progress save (the capture time until then) and orders the Library.
@@ -232,7 +243,7 @@ When `training:<key>` and a newer `capture:<key>` both exist, the reader asks wh
 | `src/extractors/cleanConfluence.js` | Turns Confluence macros into plain HTML, resolves attachment URLs |
 | `src/extractors/article.js` | Readability article capture for sites without their own extractor |
 | `src/extractors/generic.js` | Fallback capture when no extractor finds a body |
-| `src/extractors/clean.js` | Strips GitHub UI, replaces diagrams, absolutises URLs |
+| `src/extractors/clean.js` | Strips GitHub UI, keeps heading anchors, replaces diagrams, absolutises URLs |
 | `src/extractors/inlineImages.js` | Inlines images as data URLs within the caps |
 | `src/imageFetch.js` | Page fetch with the service worker fallback |
 | `src/reader.html`, `src/reader.jsx` | Reader page entry, mounts `createReaderApp` from `client/src/ReaderRoot.jsx` |

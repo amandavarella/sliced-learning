@@ -969,6 +969,67 @@ svg {
   max-width: none;
 }
 
+/* A section reached through an anchor of the original page stops a little
+   below the top edge */
+.article-segment-content [id] {
+  scroll-margin-top: 1.25rem;
+}
+
+/* Link icon on headings (hooks/useHeadingAnchors.js), after GitHub's: it sits
+   in the margin left of the heading, shown on hover or focus, always shown
+   where there is no hover */
+.article-segment-content .has-heading-anchor {
+  position: relative;
+}
+
+.article-segment-content .heading-anchor {
+  position: absolute;
+  top: 0;
+  right: 100%;
+  display: inline-flex;
+  align-items: center;
+  height: 1lh;
+  padding-right: 6px;
+  color: var(--text-muted, currentColor);
+  line-height: inherit;
+  text-decoration: none;
+  opacity: 0;
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
+
+.article-segment-content .has-heading-anchor:hover .heading-anchor,
+.article-segment-content .heading-anchor:focus-visible,
+.article-segment-content .heading-anchor.is-copied {
+  opacity: 1;
+}
+
+.article-segment-content .heading-anchor:hover {
+  color: var(--accent);
+}
+
+.article-segment-content .heading-anchor:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.article-segment-content .heading-anchor.is-copied {
+  color: #2f9e5b;
+}
+
+.article-segment-content .heading-anchor-icon {
+  display: block;
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+}
+
+@media (hover: none) {
+  .article-segment-content .heading-anchor {
+    opacity: 0.6;
+  }
+}
+
 /* Reading margins: the reader dragged the card edges (MarginHandles). The
    margins come from reader settings as custom properties on .content and
    apply to wide and normal trainings alike; the text drops its reading

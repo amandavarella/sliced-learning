@@ -36,13 +36,17 @@ const emptyProgress = (payload) => ({
 
 const toReaderTraining = (key, stored, capture = null) => ({
   ...stored.payload,
+  // The section the page's address pointed at when it was captured. Only a
+  // page read without slicing opens there; a sliced training opens at the
+  // learner's saved position.
+  initialAnchor: stored.payload.unsliced && capture?.anchor ? capture.anchor : null,
   storageKey: key,
   progress: stored.progress,
   capturedAt: stored.capturedAt || null,
   stats: stored.stats || null,
   // Set when the toolbar was clicked again after this training was saved:
   // the reader asks whether to keep the training or re-slice the capture
-  pendingCapture: capture ? { capturedAt: capture.capturedAt || null } : null,
+  pendingCapture: capture?.pending ? { capturedAt: capture.capturedAt || null } : null,
 });
 
 // A capture made with "Read without slicing" (capture.fullPage) becomes one
@@ -83,7 +87,7 @@ const storeSlicedCapture = async (key, capture) => {
   };
   await writeTraining(key, stored);
   await deleteCapture(key);
-  return toReaderTraining(key, stored);
+  return toReaderTraining(key, stored, { anchor: capture.anchor });
 };
 
 const isNewer = (capture, stored) => !stored.capturedAt || !capture.capturedAt || capture.capturedAt > stored.capturedAt;
@@ -99,7 +103,7 @@ const loadTraining = async ({ key, reslice }) => {
   }
   if (capture && !reslice) {
     if (isNewer(capture, existing)) {
-      return toReaderTraining(key, existing, capture);
+      return toReaderTraining(key, existing, { ...capture, pending: true });
     }
     // An older capture left behind: the training already covers it
     await deleteCapture(key);

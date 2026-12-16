@@ -58,7 +58,8 @@
           <figcaption>Each layer between the user and the authoritative server can answer from its cache.</figcaption>
         </figure>
 
-        <h2>How long an answer is kept</h2>
+        <p class="jump">Jump to <a href="#clearing-caches">clearing caches after a change</a>.</p>
+        <h2 id="how-long">How long an answer is kept</h2>
 
         <p>Every DNS record carries a time to live, or TTL, measured in seconds. A cache may keep the record until the TTL runs out, after which it must ask again. Short TTLs make changes visible quickly but send more queries to the authoritative servers, while long TTLs reduce load and make lookups faster at the cost of slower changes. Operators often lower the TTL a day or two before a planned migration, make the change, and then raise it again once the new address has settled.</p>
 
@@ -91,7 +92,7 @@
 
         <p>If the TTL in the answer is lower than the value configured at the authoritative server, the resolver answered from its cache. If it equals the configured value, the resolver has just fetched a fresh copy. Repeating the query against several public resolvers is a simple way to see whether a change has spread, although it says nothing about the caches inside individual browsers and operating systems.</p>
 
-        <h2>Clearing caches after a change</h2>
+        <h2 id="clearing-caches">Clearing caches after a change</h2>
 
         <p>When a change must appear sooner than the TTL allows, the caches can be cleared by hand. Browsers usually offer an internal page for this, operating systems have a command that flushes the local resolver cache, and many public resolvers provide a web form that purges a single name. None of these reach caches you do not control, which is why lowering the TTL ahead of time remains the dependable approach for planned changes.</p>
 
