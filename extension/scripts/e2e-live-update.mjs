@@ -22,7 +22,8 @@
 //   3. a change found while the tab stays in view waits behind "Update"
 //      (this step waits for the one-minute timer)
 //   4. a sign-in redirect is reported and leaves the training alone
-//   5. a site without access shows "Keep up to date" instead
+//   5. a site without access shows "Keep up to date" instead, and the button
+//      asks Chrome for that site only
 //
 // Environment: PLAYWRIGHT_MODULE, CHROMIUM_PATH and HEADED=1, as in
 // e2e-smoke.mjs. SCREENSHOT_DIR=<dir> keeps live-update-*.png.
@@ -189,6 +190,14 @@ const near = (label, actual, expected) => {
 try {
   const worker =
     context.serviceWorkers()[0] || (await context.waitForEvent("serviceworker", { timeout: 15000 }));
+  // Right after launch the worker can answer before the extension APIs are
+  // in place ("chrome is not defined"), so wait for them
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    if (await worker.evaluate(() => typeof chrome !== "undefined" && Boolean(chrome.storage)).catch(() => false)) {
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
   const stored = async (key) => (await worker.evaluate(() => chrome.storage.local.get(null)))[`training:${key}`];
   const storedText = async (key) => ((await stored(key))?.payload.segments || []).map((segment) => segment.html).join("");
   const click = (fullPage) =>
@@ -330,6 +339,34 @@ try {
     help: await other.locator(".live-updates-help").innerText(),
     fetched: pageRequests - requestsBefore,
   };
+  // The button asks Chrome for that one site, from inside the click. Chrome's
+  // own dialog cannot be answered from here, so the request stays open; what
+  // is checked is that Chrome took it (no "user gesture" refusal) and what it
+  // was asked for.
+  await other.evaluate(() => {
+    const ask = chrome.permissions.request.bind(chrome.permissions);
+    chrome.permissions.request = (query) => {
+      window.__asked = query;
+      const answer = ask(query);
+      answer.then(
+        (granted) => (window.__answer = granted),
+        (error) => (window.__refused = String(error?.message || error)),
+      );
+      return answer;
+    };
+  });
+  await other.locator(".live-updates-enable").click();
+  await other.waitForTimeout(1500);
+  result.noAccess.asked = await other.evaluate(() => ({
+    query: window.__asked || null,
+    refused: window.__refused || null,
+    answer: window.__answer ?? null,
+  }));
+  result.noAccess.fetched = pageRequests - requestsBefore;
+  if (JSON.stringify(result.noAccess.asked.query) !== JSON.stringify({ origins: ["https://no-access.test/*"] })) {
+    problems.push(`Keep up to date asked Chrome for ${JSON.stringify(result.noAccess.asked.query)}`);
+  }
+  if (result.noAccess.asked.refused) problems.push(`Chrome refused the access request: ${result.noAccess.asked.refused}`);
   if (!result.noAccess.help.includes("no-access.test")) problems.push(`no-access help text: ${result.noAccess.help}`);
   if (result.noAccess.fetched !== 0) problems.push("a site without access was fetched");
   await shot(other, "no-access");
